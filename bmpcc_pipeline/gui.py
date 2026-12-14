@@ -1,5 +1,6 @@
 """Easy-to-use Tkinter front-end for the BMPCC OG firmware patcher."""
 
+import hashlib
 import os
 import queue
 import shutil
@@ -9,15 +10,11 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from .patcher import CameraSetup, build_patched, inspect
-from .patches import PATCHES
-
-APP_TITLE = "BMPCC OG Firmware Patcher"
-DISCLAIMER = (
-    "Experimental homebrew tool. Modified firmware can brick the camera. "
-    "Use a spare body and keep the stock image + backups. Not affiliated with "
-    "Blackmagic Design."
-)
+from . import gui_text
+from .gui_patchfield import PatchField
+from .gui_text import t
+from .patcher import CameraSetup, inspect
+from .patches import build_selected, get_patch
 
 
 def _is_writable_dir(path):
@@ -44,28 +41,36 @@ def find_camerasetup(preferred_dir=None):
     return next((c for c in cands if os.path.isfile(c)), "")
 
 
+def _names(keys):
+    return ", ".join(get_patch(k).tr("name", gui_text.LANG) for k in keys)
+
+
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title(APP_TITLE)
-        self.geometry("860x780")
-        self.minsize(760, 680)
+        self.geometry("920x960")
+        self.minsize(820, 760)
         self.q = queue.Queue()
 
         self.stock_var = tk.StringVar()
         self.out_var = tk.StringVar()
         self.cs_var = tk.StringVar()
-        self.patch_var = tk.StringVar(value="version-bump")
-        self.patch_label = tk.StringVar()
-        self.version_var = tk.StringVar(value="2.2")
         self.force_var = tk.BooleanVar(value=True)
-        self.status = tk.StringVar(value="Ready")
+        self.status = tk.StringVar(value=t("status_ready"))
+        self._i18n = []        # (widget, option, key): retexted when the language changes
+        self._built = None     # what the last build was made from (see _stage)
 
         self._build_ui()
-        self._on_patch_change()
+        self.apply_lang()
+        self.field.refresh(structural=False)
         self.after(100, self._poll)
 
     # ------------------------------------------------------------------ UI
+    def _reg(self, widget, key, option="text"):
+        self._i18n.append((widget, option, key))
+        widget.configure(**{option: t(key)})
+        return widget
+
     def _build_ui(self):
         style = ttk.Style(self)
         try:
@@ -76,100 +81,77 @@ class App(tk.Tk):
         root = ttk.Frame(self, padding=12)
         root.pack(fill="both", expand=True)
 
-        ttk.Label(root, text=APP_TITLE,
-                  font=("Segoe UI", 18, "bold")).pack(anchor="w")
-        ttk.Label(root, text="Patch and flash BlamOS on the original Pocket "
-                            "Cinema Camera (PID bd73).",
-                  foreground="#444").pack(anchor="w", pady=(0, 8))
+        self._reg(ttk.Label(root, font=("Segoe UI", 18, "bold")), "app_title").pack(anchor="w")
+        self._reg(ttk.Label(root, foreground="#444"), "subtitle").pack(
+            anchor="w", pady=(0, 8))
+        warn = tk.Label(root, bg="#fff4ce", fg="#6b4e00", justify="left", anchor="w",
+                        padx=10, pady=6, font=("Segoe UI", 9), wraplength=860)
+        self._reg(warn, "disclaimer").pack(fill="x", pady=(0, 10))
 
-        warn = tk.Label(root, text=DISCLAIMER, bg="#fff4ce", fg="#6b4e00",
-                        justify="left", anchor="w", padx=10, pady=6,
-                        font=("Segoe UI", 9))
-        warn.pack(fill="x", pady=(0, 10))
-
-        # 1 stock
-        lf = ttk.LabelFrame(root, text="1. Stock firmware (data-bd73.bin)")
-        lf.pack(fill="x", pady=4)
+        # 1 stock, with the language links on the title line
+        wrap = ttk.Frame(root)
+        wrap.pack(fill="x", pady=4)
+        lf = self._reg(ttk.LabelFrame(wrap), "sec_stock")
+        lf.pack(fill="x")
         row = ttk.Frame(lf)
         row.pack(fill="x", padx=8, pady=8)
-        ttk.Entry(row, textvariable=self.stock_var).pack(
-            side="left", fill="x", expand=True)
-        ttk.Button(row, text="Browse…", command=self._browse_stock).pack(
+        ttk.Entry(row, textvariable=self.stock_var).pack(side="left", fill="x", expand=True)
+        self._reg(ttk.Button(row, command=self._browse_stock), "browse").pack(
             side="left", padx=(8, 0))
-        ttk.Label(lf, text="Extract this from the official Blackmagic Camera "
-                           "Setup 2.8.1 installer. Do not redistribute it.",
-                  foreground="#666", font=("Segoe UI", 8)).pack(
-            anchor="w", padx=10, pady=(0, 6))
+        self._reg(ttk.Label(lf, foreground="#666", font=("Segoe UI", 8)),
+                  "stock_hint").pack(anchor="w", padx=10, pady=(0, 6))
+        self.langbar = tk.Frame(wrap)
+        self.langbar.place(relx=1.0, x=-14, y=-3, anchor="ne")
 
-        # 2 patch
-        lf = ttk.LabelFrame(root, text="2. Patch")
+        # 2 patches
+        lf = self._reg(ttk.LabelFrame(root), "sec_patches")
         lf.pack(fill="x", pady=4)
-        row = ttk.Frame(lf)
-        row.pack(fill="x", padx=8, pady=8)
-        ttk.Label(row, text="Choose:").pack(side="left")
-        self.patch_box = ttk.Combobox(
-            row, state="readonly", width=38,
-            values=[f"{p.name}" for p in PATCHES.values()])
-        self.patch_box.current(0)
-        self.patch_box.bind("<<ComboboxSelected>>", self._on_patch_change)
-        self.patch_box.pack(side="left", padx=8)
-        self.version_lbl = ttk.Label(row, text="New version:")
-        self.version_lbl.pack(side="left", padx=(12, 4))
-        self.version_entry = ttk.Entry(row, textvariable=self.version_var, width=6)
-        self.version_entry.pack(side="left")
-        ttk.Label(lf, textvariable=self.patch_label, foreground="#555",
-                  wraplength=780, justify="left").pack(
-            anchor="w", padx=10, pady=(0, 8))
+        self.field = PatchField(lf, on_change=self._on_selection)
+        self.field.pack(fill="x")
 
         # 3 output
-        lf = ttk.LabelFrame(root, text="3. Output image")
+        lf = self._reg(ttk.LabelFrame(root), "sec_output")
         lf.pack(fill="x", pady=4)
         row = ttk.Frame(lf)
         row.pack(fill="x", padx=8, pady=8)
-        ttk.Entry(row, textvariable=self.out_var).pack(
-            side="left", fill="x", expand=True)
-        ttk.Button(row, text="Save as…", command=self._browse_out).pack(
+        ttk.Entry(row, textvariable=self.out_var).pack(side="left", fill="x", expand=True)
+        self._reg(ttk.Button(row, command=self._browse_out), "save_as").pack(
             side="left", padx=(8, 0))
 
         # 4 build
-        lf = ttk.LabelFrame(root, text="4. Build and verify")
+        lf = self._reg(ttk.LabelFrame(root), "sec_build")
         lf.pack(fill="x", pady=4)
         row = ttk.Frame(lf)
         row.pack(fill="x", padx=8, pady=8)
-        ttk.Button(row, text="Build patched image",
-                   command=self._build).pack(side="left")
-        ttk.Button(row, text="Verify image",
-                   command=self._verify).pack(side="left", padx=8)
+        self.build_btn = self._reg(ttk.Button(row, command=self._build), "build")
+        self.build_btn.pack(side="left")
+        self._reg(ttk.Button(row, command=self._verify), "verify").pack(side="left", padx=8)
+        self.why = ttk.Label(row, foreground="#777")
+        self.why.pack(side="left", padx=4)
 
         # 5 flash
-        lf = ttk.LabelFrame(root, text="5. Flash with the official updater")
+        lf = self._reg(ttk.LabelFrame(root), "sec_flash")
         lf.pack(fill="x", pady=4)
         row = ttk.Frame(lf)
         row.pack(fill="x", padx=8, pady=(8, 0))
-        ttk.Label(row, text="CameraSetup.exe:").pack(side="left")
-        ttk.Entry(row, textvariable=self.cs_var).pack(
-            side="left", fill="x", expand=True, padx=8)
-        ttk.Button(row, text="Browse…", command=self._browse_cs).pack(
-            side="left")
-        ttk.Button(row, text="Detect", command=self._detect_cs).pack(
+        self._reg(ttk.Label(row), "camsetup_label").pack(side="left")
+        ttk.Entry(row, textvariable=self.cs_var).pack(side="left", fill="x", expand=True, padx=8)
+        self._reg(ttk.Button(row, command=self._browse_cs), "browse").pack(side="left")
+        self._reg(ttk.Button(row, command=self._detect_cs), "detect").pack(
             side="left", padx=(8, 0))
-        ttk.Checkbutton(
-            lf, text="Allow re-flashing the same version (patches CameraSetup.exe, "
-                     "keeps a .stock.exe backup)",
-            variable=self.force_var).pack(anchor="w", padx=10, pady=(6, 0))
+        self._reg(ttk.Checkbutton(lf, variable=self.force_var),
+                  "allow_same_version").pack(anchor="w", padx=10, pady=(6, 0))
         row = ttk.Frame(lf)
         row.pack(fill="x", padx=8, pady=8)
-        ttk.Button(row, text="Stage && launch updater",
-                   command=self._stage).pack(side="left")
-        ttk.Button(row, text="Restore stock data-bd73.bin",
-                   command=self._restore_fw).pack(side="left", padx=8)
-        ttk.Button(row, text="Restore CameraSetup.exe",
-                   command=self._restore_cs).pack(side="left")
+        self._reg(ttk.Button(row, command=self._stage), "stage_launch").pack(side="left")
+        self._reg(ttk.Button(row, command=self._restore_fw), "restore_stock").pack(
+            side="left", padx=8)
+        self._reg(ttk.Button(row, command=self._restore_cs), "restore_exe").pack(side="left")
 
         # log
-        lf = ttk.LabelFrame(root, text="Log")
+        lf = self._reg(ttk.LabelFrame(root), "sec_log")
         lf.pack(fill="both", expand=True, pady=4)
-        self.log = tk.Text(lf, height=10, wrap="word", state="disabled",
+        self.log = tk.Text(lf, height=8, wrap="word", state="disabled",
                            font=("Consolas", 9))
         sb = ttk.Scrollbar(lf, command=self.log.yview)
         self.log.configure(yscrollcommand=sb.set)
@@ -179,22 +161,41 @@ class App(tk.Tk):
         ttk.Label(self, textvariable=self.status, anchor="w",
                   relief="sunken").pack(fill="x", side="bottom")
 
+    # ------------------------------------------------------------ language
+    def set_lang(self, code):
+        gui_text.set_lang(code)
+        self.apply_lang()
+        self.field.refresh(structural=True)
+
+    def apply_lang(self):
+        self.title(t("app_title"))
+        for widget, option, key in self._i18n:
+            widget.configure(**{option: t(key)})
+        for w in self.langbar.winfo_children():
+            w.destroy()
+        bg = ttk.Style(self).lookup("TFrame", "background") or self.cget("bg")
+        self.langbar.configure(bg=bg)
+        for i, (code, name) in enumerate(gui_text.LANG_NAMES):
+            if i:
+                tk.Label(self.langbar, text="|", bg=bg, fg="#666").pack(side="left", padx=4)
+            if code == gui_text.LANG:
+                tk.Label(self.langbar, text=name, bg=bg,
+                         font=("Segoe UI", 9, "bold")).pack(side="left")
+            else:
+                lk = tk.Label(self.langbar, text=name, bg=bg, fg="#0a56c2", cursor="hand2",
+                              font=("Segoe UI", 9, "underline"))
+                lk.pack(side="left")
+                lk.bind("<Button-1>", lambda e, c=code: self.set_lang(c))
+
+    def _on_selection(self, ev):
+        self.build_btn.configure(state="normal" if ev.can_build else "disabled")
+        self.why.configure(text="" if ev.can_build else t("fix_errors"))
+
     # ------------------------------------------------------------- helpers
-    def _current_patch(self):
-        return list(PATCHES.values())[self.patch_box.current()]
-
-    def _on_patch_change(self, _e=None):
-        p = self._current_patch()
-        self.patch_label.set(p.description)
-        bump = p.key == "version-bump"
-        state = "normal" if bump else "disabled"
-        self.version_entry.configure(state=state)
-        self.version_lbl.configure(foreground="#000" if bump else "#999")
-
     def _browse_stock(self):
         p = filedialog.askopenfilename(
-            title="Select stock data-bd73.bin",
-            filetypes=[("Firmware image", "*.bin"), ("All files", "*.*")])
+            title=t("dlg_select_stock"),
+            filetypes=[(t("ft_firmware"), "*.bin"), (t("ft_all"), "*.*")])
         if not p:
             return
         self.stock_var.set(p)
@@ -209,16 +210,16 @@ class App(tk.Tk):
 
     def _browse_out(self):
         p = filedialog.asksaveasfilename(
-            title="Save patched image as", defaultextension=".bin",
-            filetypes=[("Firmware image", "*.bin")],
+            title=t("dlg_save_image"), defaultextension=".bin",
+            filetypes=[(t("ft_firmware"), "*.bin")],
             initialfile="data-bd73-patched.bin")
         if p:
             self.out_var.set(p)
 
     def _browse_cs(self):
         p = filedialog.askopenfilename(
-            title="Select CameraSetup.exe",
-            filetypes=[("CameraSetup", "CameraSetup.exe"), ("All files", "*.*")])
+            title=t("dlg_select_camsetup"),
+            filetypes=[(t("ft_camsetup"), "CameraSetup.exe"), (t("ft_all"), "*.*")])
         if p:
             self.cs_var.set(p)
 
@@ -229,9 +230,7 @@ class App(tk.Tk):
             self.cs_var.set(found)
             self._log(f"Detected updater: {found}")
         else:
-            messagebox.showwarning(
-                "Not found", "Could not find CameraSetup.exe.\n"
-                "Browse to the installed or extracted Blackmagic Camera Setup.")
+            messagebox.showwarning(t("err_not_found_title"), t("err_not_found"))
 
     def _log(self, msg):
         self.q.put(("log", msg))
@@ -260,7 +259,7 @@ class App(tk.Tk):
                 fn()
             except Exception as e:  # noqa: BLE001 - shown in the UI
                 self._log(f"ERROR: {e}")
-                self._set_status("Failed")
+                self._set_status(t("status_failed"))
         threading.Thread(target=run, daemon=True).start()
 
     # ------------------------------------------------------------- actions
@@ -268,77 +267,92 @@ class App(tk.Tk):
         stock = self.stock_var.get().strip()
         out = self.out_var.get().strip()
         if not os.path.isfile(stock):
-            messagebox.showerror("Missing input", "Select the stock data-bd73.bin first.")
+            messagebox.showerror(t("err_missing_stock_title"), t("err_missing_stock"))
+            return
+        ev = self.field.last
+        if not ev.can_build:
             return
         if not out:
             out = os.path.splitext(stock)[0] + "-patched.bin"
             self.out_var.set(out)
-        patch = self._current_patch()
-        kwargs = {}
-        if patch.key == "version-bump":
-            kwargs["version"] = self.version_var.get().strip()
-        self._set_status("Building…")
-        self._log(f"Building: {patch.name}")
+        keys = list(ev.order)
+        params = self.field.sel.customized_params()
+        resync = list(ev.resync)
+        notices = [i.text(gui_text.LANG) for i in ev.issues if i.level in ("warn", "notice")]
+        self._set_status(t("status_building"))
+        self._log("Building: " + " -> ".join(keys)
+                  + (f"  {params}" if params else ""))
 
         def work():
-            data = open(stock, "rb").read()
-            rebuilt = build_patched(data, patch, **kwargs)
-            open(out, "wb").write(rebuilt)
+            with open(stock, "rb") as f:
+                data = f.read()
+            rebuilt = build_selected(data, keys, params)
+            with open(out, "wb") as f:
+                f.write(rebuilt)
             info = inspect(rebuilt)
             self._log(f"  wrote {out} ({len(rebuilt)} bytes)")
+            self._log(f"  sha256={hashlib.sha256(rebuilt).hexdigest()}")
             self._log(f"  version={info['version']}  digest_ok={info['digest_ok']}  "
                       f"sections_ok={info['sections_ok']}")
-            self._set_status("Built and verified")
+            for n in notices:
+                self._log("  note: " + n)
+            self._built = {"path": os.path.abspath(out), "resync": resync}
+            self._set_status(t("built_ok"))
         self._log("  (this can take a few seconds)")
         self._worker(work)
 
     def _verify(self):
         path = self.out_var.get().strip()
         if not os.path.isfile(path):
-            messagebox.showerror("Missing image", "Build or select an image first.")
+            messagebox.showerror(t("err_missing_image_title"), t("err_need_image"))
             return
-        self._set_status("Verifying…")
+        self._set_status(t("status_verifying"))
 
         def work():
-            info = inspect(open(path, "rb").read())
+            with open(path, "rb") as f:
+                info = inspect(f.read())
             for k, v in info.items():
                 self._log(f"  {k}: {v}")
             if not (info["digest_ok"] and info["sections_ok"]):
                 raise RuntimeError("integrity verification failed")
-            self._set_status("Image OK")
+            self._set_status(t("status_image_ok"))
         self._worker(work)
+
+    def _resync_keys(self, patched):
+        """Patches in the image about to be flashed that need a clock re-sync.
+
+        Taken from the last build when it produced this file; otherwise from
+        the current selection (an image picked from disk can't be inspected)."""
+        if self._built and self._built["path"] == os.path.abspath(patched):
+            return self._built["resync"]
+        return list(self.field.last.resync)
 
     def _stage(self):
         cs = self.cs_var.get().strip()
         patched = self.out_var.get().strip()
         if not os.path.isfile(cs):
-            messagebox.showerror("Missing updater", "Select CameraSetup.exe.")
+            messagebox.showerror(t("err_missing_updater_title"), t("err_need_updater"))
             return
         if not os.path.isfile(patched):
-            messagebox.showerror("Missing image", "Build the patched image first.")
+            messagebox.showerror(t("err_missing_image_title"), t("err_need_build"))
             return
         d = os.path.dirname(os.path.abspath(cs))
         if not _is_writable_dir(d):
-            messagebox.showerror(
-                "Folder is not writable",
-                f"{d}\n\nWindows will not let this tool write data-bd73.bin there.\n"
-                "Run the patcher as administrator, or use an extracted (writable) "
-                "copy of Camera Setup.")
+            messagebox.showerror(t("err_not_writable_title"),
+                                 t("err_not_writable", folder=d))
             return
-        info = inspect(open(patched, "rb").read())
+        with open(patched, "rb") as f:
+            info = inspect(f.read())
         if not (info["digest_ok"] and info["sections_ok"]):
-            messagebox.showerror("Refusing", "The patched image failed verification.")
+            messagebox.showerror(t("err_refusing_title"), t("err_image_failed"))
             return
-        if not messagebox.askyesno(
-                "Flash modified firmware?",
-                "This will:\n"
-                "  • back up the current data-bd73.bin as data-bd73.stock.bin\n"
-                "  • copy the patched image as data-bd73.bin\n"
-                "  • optionally patch CameraSetup.exe so it will re-flash\n"
-                "  • launch the official updater\n\n"
-                "Use the spare camera. Continue?"):
+        if not messagebox.askyesno(t("dlg_flash_title"), t("dlg_flash_body")):
             return
-        self._set_status("Staging…")
+        resync = self._resync_keys(patched)
+        if resync and not messagebox.askyesno(
+                t("dlg_resync_title"), t("dlg_resync_body", names=_names(resync))):
+            return
+        self._set_status(t("status_staging"))
         self._log("Staging patched image…")
 
         def work():
@@ -358,44 +372,43 @@ class App(tk.Tk):
             self._log("  launched CameraSetup.exe")
             self._log("  Note: the updater may say 'failed' even when it worked; "
                       "verify by the camera's version/behaviour.")
-            self._set_status("Updater launched")
+            self._set_status(t("status_launched"))
         self._worker(work)
 
     def _restore_fw(self):
         cs = self.cs_var.get().strip()
         if not os.path.isfile(cs):
-            messagebox.showerror("Missing updater", "Select CameraSetup.exe.")
+            messagebox.showerror(t("err_missing_updater_title"), t("err_need_updater"))
             return
         d = os.path.dirname(os.path.abspath(cs))
         target = os.path.join(d, "data-bd73.bin")
         backup = os.path.join(d, "data-bd73.stock.bin")
         if not os.path.exists(backup):
-            messagebox.showerror("No backup", f"No stock backup at\n{backup}")
+            messagebox.showerror(t("err_no_backup_title"), t("err_no_backup", backup=backup))
             return
-        if not messagebox.askyesno("Restore stock firmware?",
-                                   f"Copy\n{backup}\nover\n{target}?"):
+        if not messagebox.askyesno(t("dlg_restore_fw_title"),
+                                   t("dlg_restore_fw_body", backup=backup, target=target)):
             return
-        self._set_status("Restoring…")
+        self._set_status(t("status_restoring"))
 
         def work():
             shutil.copy2(backup, target)
             self._log(f"  restored {target}")
-            self._set_status("Stock data-bd73.bin restored")
+            self._set_status(t("status_fw_restored"))
         self._worker(work)
 
     def _restore_cs(self):
         cs = self.cs_var.get().strip()
         if not os.path.isfile(cs):
-            messagebox.showerror("Missing updater", "Select CameraSetup.exe.")
+            messagebox.showerror(t("err_missing_updater_title"), t("err_need_updater"))
             return
-        if not messagebox.askyesno("Restore CameraSetup.exe?",
-                                   "Replace CameraSetup.exe with its stock backup?"):
+        if not messagebox.askyesno(t("dlg_restore_exe_title"), t("dlg_restore_exe_body")):
             return
-        self._set_status("Restoring updater…")
+        self._set_status(t("status_restoring_exe"))
 
         def work():
             self._log("  " + CameraSetup.restore(cs))
-            self._set_status("CameraSetup.exe restored")
+            self._set_status(t("status_exe_restored"))
         self._worker(work)
 
 

@@ -104,5 +104,22 @@ class SelectionTests(unittest.TestCase):
             self.assertEqual(ns.cmd, "build")
 
 
+
+
+class GuiTextTests(unittest.TestCase):
+    def test_every_text_has_both_languages_and_matching_placeholders(self):
+        import re
+        from bmpcc_pipeline import gui_text
+        for key, entry in gui_text.TEXT.items():
+            self.assertTrue(entry.get("en") and entry.get("zh"), key)
+            self.assertEqual(set(re.findall(r"\{(\w+)\}", entry["en"])),
+                             set(re.findall(r"\{(\w+)\}", entry["zh"])), key)
+
+    def test_unknown_language_is_refused(self):
+        from bmpcc_pipeline import gui_text
+        with self.assertRaises(ValueError):
+            gui_text.set_lang("fr")
+
+
 if __name__ == "__main__":
     unittest.main()

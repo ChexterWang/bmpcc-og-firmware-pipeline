@@ -61,7 +61,7 @@ class PatchField(ttk.Frame):
         left = ttk.Frame(split, width=350)
         left.pack(side="left", fill="y")
         left.pack_propagate(False)
-        self.canvas = tk.Canvas(left, bg="white", highlightthickness=1,
+        self.canvas = tk.Canvas(left, bg="white", height=230, highlightthickness=1,
                                 highlightbackground="#a0a0a0")
         sb = ttk.Scrollbar(left, orient="vertical", command=self.canvas.yview)
         self.canvas.configure(yscrollcommand=sb.set)
@@ -78,7 +78,7 @@ class PatchField(ttk.Frame):
 
         right = ttk.Frame(split)
         right.pack(side="left", fill="both", expand=True, padx=(8, 0))
-        self.detail = tk.Text(right, wrap="word", height=14, width=50, relief="solid",
+        self.detail = tk.Text(right, wrap="word", height=12, width=50, relief="solid",
                               borderwidth=1, font=FONT, padx=10, pady=6, cursor="arrow")
         dsb = ttk.Scrollbar(right, orient="vertical", command=self.detail.yview)
         self.detail.configure(yscrollcommand=dsb.set)

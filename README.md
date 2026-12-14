@@ -70,11 +70,15 @@ python main.py
 ```
 
 1. **Stock firmware** — browse to your stock `data-bd73.bin`.
-2. **Patch** — choose *Version bump (safe test)* (recommended first run) or
-   *Enable 1080p60 (experimental)*. The GUI still applies **one patch at a time**;
-   to stack patches use the command line below (the GUI will follow).
+2. **Patches** — tick any number of patches; they stack and are applied in the
+   order shown. Click a patch to read its description, limitations and test status on
+   the right. Patches with an option (RTC year base, Version bump) show a *Customize*
+   row; leave it unticked to use the default. The line under the list is the
+   equivalent command line. Use the **English | 繁體中文** links to switch language.
+   For a first run, *Version bump (safe test)* is the lowest-risk choice.
 3. **Output** — where to save the patched image.
-4. **Build patched image** — rebuilds and verifies the container.
+4. **Build patched image** — rebuilds and verifies the container (disabled while the
+   selection has errors).
 5. **Flash**
    * point at `CameraSetup.exe` (or press **Detect**),
    * keep **Allow re-flashing the same version** ticked,
@@ -184,14 +188,18 @@ bmpcc_pipeline/
   patches.py                 built-in patches (P1, P2, P3, SD fix, version bump, 1080p60)
   repack.py                  BDBD container parser/rebuilder
   mbdis.py                   MicroBlaze disassembler / VA mapping
-  gui.py                     Tkinter UI
+  gui.py                     Tkinter window (stock, patches, output, build, flash, log)
+  gui_patchfield.py          the Patches block: tick list, description, messages, CLI line
+  gui_model.py               selection state and checks behind it (no Tk, unit tested)
+  gui_text.py                every GUI string, English and Traditional Chinese
   cli.py                     command line
 docs/
   FORMAT.md                  container format & integrity
   PATCHES.md                 how to write a patch
   CLOCK_DNG_SD_PATCHES.md    the clock, DNG and SD patches: limits, status, hashes
-tests/                       unit tests (image tests need BMPCC_STOCK)
   SAFETY.md                  brick recovery
+tests/                       unit tests (image tests need BMPCC_STOCK)
+
 ```
 
 ## Credits / licence

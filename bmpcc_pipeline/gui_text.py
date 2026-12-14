@@ -84,7 +84,7 @@ TEXT = {
     "camsetup_label": {"en": "CameraSetup.exe:", "zh": "CameraSetup.exe："},
     "detect": {"en": "Detect", "zh": "自動偵測"},
     "allow_same_version": {
-        "en": "Allow re-flashing the same version (patches CameraSetup.exe, backup kept)",
+        "en": "Allow re-flashing the same version (patches CameraSetup.exe, keeps a .stock.exe backup)",
         "zh": "允許重刷相同版本（會修改 CameraSetup.exe，並保留備份）"},
     "stage_launch": {"en": "Stage & launch updater", "zh": "放入並啟動更新程式"},
     "restore_stock": {"en": "Restore stock data-bd73.bin", "zh": "還原原廠 data-bd73.bin"},
@@ -137,6 +137,55 @@ TEXT = {
     "err_missing_stock": {
         "en": "Select the stock data-bd73.bin first.",
         "zh": "請先選擇原廠 data-bd73.bin。"},
+    # --- file dialogs and statuses ---------------------------------------------------------
+    "ft_firmware": {"en": "Firmware image", "zh": "韌體映像"},
+    "ft_all": {"en": "All files", "zh": "所有檔案"},
+    "ft_camsetup": {"en": "CameraSetup", "zh": "CameraSetup"},
+    "dlg_select_stock": {"en": "Select stock data-bd73.bin", "zh": "選擇原廠 data-bd73.bin"},
+    "dlg_save_image": {"en": "Save patched image as", "zh": "另存 patch 映像為"},
+    "dlg_select_camsetup": {"en": "Select CameraSetup.exe", "zh": "選擇 CameraSetup.exe"},
+    "status_ready": {"en": "Ready", "zh": "就緒"},
+    "status_building": {"en": "Building…", "zh": "建立中…"},
+    "status_verifying": {"en": "Verifying…", "zh": "驗證中…"},
+    "status_image_ok": {"en": "Image OK", "zh": "映像正常"},
+    "status_failed": {"en": "Failed", "zh": "失敗"},
+    "status_staging": {"en": "Staging…", "zh": "放入中…"},
+    "status_launched": {"en": "Updater launched", "zh": "已啟動更新程式"},
+    "status_restoring": {"en": "Restoring…", "zh": "還原中…"},
+    "status_fw_restored": {"en": "Stock data-bd73.bin restored", "zh": "已還原原廠 data-bd73.bin"},
+    "status_restoring_exe": {"en": "Restoring updater…", "zh": "還原更新程式中…"},
+    "status_exe_restored": {"en": "CameraSetup.exe restored", "zh": "已還原 CameraSetup.exe"},
+
+    # --- more errors and confirmations (same wording as the original window) -----------------
+    "err_not_found_title": {"en": "Not found", "zh": "找不到"},
+    "err_not_found": {
+        "en": "Could not find CameraSetup.exe.\nBrowse to the installed or extracted "
+              "Blackmagic Camera Setup.",
+        "zh": "找不到 CameraSetup.exe。\n請瀏覽到已安裝或已解壓縮的 Blackmagic Camera Setup。"},
+    "err_missing_image_title": {"en": "Missing image", "zh": "缺少映像"},
+    "err_need_image": {"en": "Build or select an image first.",
+                       "zh": "請先建立或選擇映像。"},
+    "err_need_build": {"en": "Build the patched image first.", "zh": "請先建立 patch 映像。"},
+    "err_missing_updater_title": {"en": "Missing updater", "zh": "缺少更新程式"},
+    "err_need_updater": {"en": "Select CameraSetup.exe.", "zh": "請選擇 CameraSetup.exe。"},
+    "err_not_writable_title": {"en": "Folder is not writable", "zh": "資料夾不可寫入"},
+    "err_not_writable": {
+        "en": "{folder}\n\nWindows will not let this tool write data-bd73.bin there.\n"
+              "Run the patcher as administrator, or use an extracted (writable) "
+              "copy of Camera Setup.",
+        "zh": "{folder}\n\nWindows 不允許這個工具在那裡寫入 data-bd73.bin。\n"
+              "請以系統管理員身分執行，或改用解壓縮出來（可寫入）的 Camera Setup。"},
+    "err_refusing_title": {"en": "Refusing", "zh": "拒絕執行"},
+    "err_image_failed": {"en": "The patched image failed verification.",
+                         "zh": "這個 patch 映像沒有通過驗證。"},
+    "dlg_restore_fw_title": {"en": "Restore stock firmware?", "zh": "要還原原廠韌體嗎？"},
+    "dlg_restore_fw_body": {"en": "Copy\n{backup}\nover\n{target}?",
+                            "zh": "要把\n{backup}\n複製覆蓋到\n{target} 嗎？"},
+    "err_no_backup_title": {"en": "No backup", "zh": "沒有備份"},
+    "err_no_backup": {"en": "No stock backup at\n{backup}", "zh": "找不到原廠備份：\n{backup}"},
+    "dlg_restore_exe_title": {"en": "Restore CameraSetup.exe?", "zh": "要還原 CameraSetup.exe 嗎？"},
+    "dlg_restore_exe_body": {"en": "Replace CameraSetup.exe with its stock backup?",
+                             "zh": "要用原廠備份取代 CameraSetup.exe 嗎？"},
 }
 
 
