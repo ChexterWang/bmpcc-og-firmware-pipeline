@@ -205,9 +205,10 @@ class Combinations(unittest.TestCase):
             self.assertNotIn("combo-sd-untested", codes)
             self.assertNotIn("sd-untested", codes)
 
-    def test_dng_native_res_is_experimental(self):
-        self.assertTrue(PATCHES["dng-native-res"].experimental)
-        self.assertIn("experimental", self.codes(["dng-native-res"]))
+    def test_only_known_broken_patches_are_experimental(self):
+        self.assertFalse(PATCHES["dng-native-res"].experimental)
+        self.assertNotIn("experimental", self.codes(["dng-native-res"]))
+        self.assertTrue(PATCHES["enable-60p"].experimental)
 
     def test_rtc_year_base_has_the_resync_notice(self):
         self.assertIn("resync-clock", self.codes(["rtc-year-base"]))

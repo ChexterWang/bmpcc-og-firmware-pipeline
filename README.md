@@ -23,7 +23,7 @@ re-flashed.
 | Version bump (2.1 → 2.2) | **Working** (safe pipeline test) |
 | `fix-time-adjust` (P1) — hour/minute adjust no longer jumps | **Working** (hardware-verified) |
 | `rtc-year-base` (P2) — RTC year base N, default 2024 | **Working** (N=2020/2024/2026 hardware-verified; needs a time re-sync after flashing) |
-| `dng-native-res` (P3) — DNG crop 1952×1112 | **Working**, marked experimental (hardware-verified) |
+| `dng-native-res` (P3) — DNG crop 1952×1112 | **Working** (hardware-verified) |
 | `sd-highspeed-fix` (SD) — newer SDXC cards | **Working** (hardware-verified alone and stacked with P1–P3, RAW only; ProRes not tested); reproduces Kranski's HSFIX byte for byte. See [docs/CLOCK_DNG_SD_PATCHES.md](docs/CLOCK_DNG_SD_PATCHES.md) |
 | 1080p60 descriptor | **Experimental** — appears in the menu and records ProRes, but the OG's FPGA video pipeline has no 60p timing, so the image is broken (purple bars / alternating exposure). |
 | Global shutter | **Not working.** The sensor supports it, but the OG firmware/FPGA does not expose the required readout mode. |
@@ -110,7 +110,7 @@ python -m bmpcc_pipeline.cli build data-bd73.bin out.bin --patch version-bump --
 python -m bmpcc_pipeline.cli build data-bd73.bin out60.bin --patch enable-60p --allow-experimental
 
 # stack patches (applied in registry order, whatever order you type them)
-python -m bmpcc_pipeline.cli build data-bd73.bin out.bin --patch fix-time-adjust --patch rtc-year-base --patch dng-native-res --allow-experimental
+python -m bmpcc_pipeline.cli build data-bd73.bin out.bin --patch fix-time-adjust --patch rtc-year-base --patch dng-native-res
 
 # everything about one patch (limits, side effects, status), in English or Chinese
 python -m bmpcc_pipeline.cli info rtc-year-base --lang zh

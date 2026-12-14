@@ -562,14 +562,13 @@ class DngNativeRes(Patch):
     )
     category = "preference"
     status = "verified"
-    experimental = True
     limits = (
         "Affects CinemaDNG (RAW) only; ProRes is unchanged (tested).",
         "Changes the header declaration, not the sensor readout mode.",
         "How the extra edge pixels are treated is up to the editing software; "
         "Resolve shows 1952x1112 with clean edges (tested).",
-        "Marked experimental, so "
-        "building a combination that includes it needs --allow-experimental.",
+        "Checked only with exiftool and DaVinci Resolve; other editing software "
+        "is untested.",
     )
     verified = ("Hardware-verified 2026-11-08: exiftool reads 1952x1112 / (0,0); "
                 "Resolve shows the resolution and edges correctly; in-camera "
@@ -586,8 +585,7 @@ class DngNativeRes(Patch):
         "limits": ("只影響 CinemaDNG（RAW）；ProRes 不變（已實測）。",
                    "改的是檔頭宣告，不是感光元件的擷取模式。",
                    "多出來的邊緣像素怎麼處理由後製軟體決定；Resolve 顯示 1952×1112、邊緣正常（已實測）。",
-                   "標為 experimental，所以含它的組合要加 "
-                   "--allow-experimental 才能 build。"),
+                   "只用 exiftool 與 DaVinci Resolve 檢查過；其他剪輯軟體沒測。"),
         "verified": "2026-11-08 實機驗證：exiftool 讀到 1952×1112 / (0,0)，Resolve 解析度與邊緣正常，"
                     "相機回放 2K RAW 正常。",
         "writes": "五個 2K（CinemaDNG）模式描述（模式 5 到 9）裡的 DefaultCropOrigin 與 DefaultCropSize 欄位。",

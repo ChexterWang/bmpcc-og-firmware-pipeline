@@ -58,10 +58,10 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(self.s.value_of("rtc-year-base", "year_base"), "2024")
 
     def test_experimental_flag_and_resync_list(self):
-        self.s.set_selected("dng-native-res", True)
+        self.s.set_selected("enable-60p", True)
         self.s.set_selected("rtc-year-base", True)
         ev = self.s.evaluate(TODAY)
-        self.assertEqual(ev.experimental, ["dng-native-res"])
+        self.assertEqual(ev.experimental, ["enable-60p"])
         self.assertEqual(ev.resync, ["rtc-year-base"])
         self.assertIn("--allow-experimental", ev.cli)
         self.assertNotIn("experimental", [i.code for i in ev.issues])

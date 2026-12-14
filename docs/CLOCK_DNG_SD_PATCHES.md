@@ -15,7 +15,7 @@ produces the same bytes. Two patches that try to write the same bytes are refuse
 |-------|------|--------------|-----------------|
 | `fix-time-adjust` | P1 | Hours/minutes adjust down with a borrow | Verified 2026-11-07 |
 | `rtc-year-base` | P2 | RTC year base N (default 2024) | N=2024, 2020, 2026 verified; N later than this year fails cleanly |
-| `dng-native-res` | P3 | DNG crop 1952×1112 (experimental) | Verified 2026-11-08 |
+| `dng-native-res` | P3 | DNG crop 1952×1112 | Verified 2026-11-08 |
 | `sd-highspeed-fix` | SD | Newer SDXC cards are recognized | Verified 2026-12-14/15, alone and stacked with P1–P3 (RAW only, 30 fps; ProRes not tested) |
 
 `python -m bmpcc_pipeline.cli info <key>` prints the same limits and status, and
@@ -26,7 +26,7 @@ produces the same bytes. Two patches that try to write the same bytes are refuse
 ```powershell
 # the combination running on the author's camera
 python -m bmpcc_pipeline.cli build data-bd73.bin out.bin `
-    --patch fix-time-adjust --patch rtc-year-base --patch dng-native-res --allow-experimental
+    --patch fix-time-adjust --patch rtc-year-base --patch dng-native-res
 
 # a different year base (see the limits below)
 python -m bmpcc_pipeline.cli build data-bd73.bin out.bin --patch rtc-year-base --year-base 2020
@@ -37,7 +37,7 @@ python -m bmpcc_pipeline.cli build data-bd73.bin out.bin --patch rtc-year-base -
 
 `--patch` is repeatable (or comma separated) and required; without it the command lists the
 available patches. `--allow-experimental` is required whenever an experimental patch
-(`dng-native-res`, `enable-60p`) is selected.
+(today only `enable-60p`, which is known to be broken) is selected.
 
 ## P1 — `fix-time-adjust`
 
@@ -90,8 +90,8 @@ with exiftool after the fact.
 
 It only affects CinemaDNG; ProRes is unchanged. The header declaration changes, not the sensor
 readout mode, and how the extra edge pixels are treated is up to the editing software
-(Resolve shows 1952×1112 with clean edges). Marked **experimental** by the project owner's
-choice, so it needs `--allow-experimental`.
+(Resolve shows 1952×1112 with clean edges). It has been checked only with exiftool and DaVinci
+Resolve; other editing software is untested.
 
 ## SD — `sd-highspeed-fix`
 
