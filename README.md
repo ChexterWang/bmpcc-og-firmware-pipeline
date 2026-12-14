@@ -21,6 +21,10 @@ re-flashed.
 |------|--------|
 | Patch → repack → verify → flash → boot | **Working** (proven on hardware) |
 | Version bump (2.1 → 2.2) | **Working** (safe pipeline test) |
+| `fix-time-adjust` (P1) — hour/minute adjust no longer jumps | **Working** (hardware-verified) |
+| `rtc-year-base` (P2) — RTC year base N, default 2024 | **Working** (N=2020/2024/2026 hardware-verified; needs a time re-sync after flashing) |
+| `dng-native-res` (P3) — DNG crop 1952×1112 | **Working**, marked experimental (hardware-verified) |
+| `sd-highspeed-fix` (SD) — newer SDXC cards | **Not yet tested on this camera**; reproduces Kranski's HSFIX byte for byte. See [docs/CLOCK_DNG_SD_PATCHES.md](docs/CLOCK_DNG_SD_PATCHES.md) |
 | 1080p60 descriptor | **Experimental** — appears in the menu and records ProRes, but the OG's FPGA video pipeline has no 60p timing, so the image is broken (purple bars / alternating exposure). |
 | Global shutter | **Not working.** The sensor supports it, but the OG firmware/FPGA does not expose the required readout mode. |
 | SD-card compatibility | **Diagnosis only.** Novel cards fail inside the FPGA SD-host init; not fixable from BlamOS. |
@@ -67,7 +71,8 @@ python main.py
 
 1. **Stock firmware** — browse to your stock `data-bd73.bin`.
 2. **Patch** — choose *Version bump (safe test)* (recommended first run) or
-   *Enable 1080p60 (experimental)*.
+   *Enable 1080p60 (experimental)*. The GUI still applies **one patch at a time**;
+   to stack patches use the command line below (the GUI will follow).
 3. **Output** — where to save the patched image.
 4. **Build patched image** — rebuilds and verifies the container.
 5. **Flash**
@@ -102,7 +107,16 @@ python -m bmpcc_pipeline.cli list
 python -m bmpcc_pipeline.cli build data-bd73.bin out.bin --patch version-bump --version 2.2
 
 # build the experimental 60p image
-python -m bmpcc_pipeline.cli build data-bd73.bin out60.bin --patch enable-60p
+python -m bmpcc_pipeline.cli build data-bd73.bin out60.bin --patch enable-60p --allow-experimental
+
+# stack patches (applied in registry order, whatever order you type them)
+python -m bmpcc_pipeline.cli build data-bd73.bin out.bin --patch fix-time-adjust --patch rtc-year-base --patch dng-native-res --allow-experimental
+
+# everything about one patch (limits, side effects, status), in English or Chinese
+python -m bmpcc_pipeline.cli info rtc-year-base --lang zh
+
+# run all checks without building
+python -m bmpcc_pipeline.cli build data-bd73.bin out.bin --patch rtc-year-base --year-base 2024 --dry-run
 
 # verify any image
 python -m bmpcc_pipeline.cli verify out.bin
@@ -167,7 +181,7 @@ More in [docs/SAFETY.md](docs/SAFETY.md).
 main.py                      GUI entry point
 bmpcc_pipeline/
   patcher.py                 container + ELF editing, integrity, CameraSetup helper
-  patches.py                 built-in patches (version bump, 1080p60)
+  patches.py                 built-in patches (P1, P2, P3, SD fix, version bump, 1080p60)
   repack.py                  BDBD container parser/rebuilder
   mbdis.py                   MicroBlaze disassembler / VA mapping
   gui.py                     Tkinter UI
@@ -175,6 +189,8 @@ bmpcc_pipeline/
 docs/
   FORMAT.md                  container format & integrity
   PATCHES.md                 how to write a patch
+  CLOCK_DNG_SD_PATCHES.md    the clock, DNG and SD patches: limits, status, hashes
+tests/                       unit tests (image tests need BMPCC_STOCK)
   SAFETY.md                  brick recovery
 ```
 
@@ -182,5 +198,10 @@ docs/
 
 Built from reverse-engineering of the Blackmagic Camera Setup 2.8.1 package.
 Blackmagic firmware and Camera Setup are © Blackmagic Design; this repository
-contains no Blackmagic binaries. The tooling is released under the MIT licence —
+contains no Blackmagic firmware image (the patches embed a small number of stock
+instruction words only as pre-flight checks). `dng-native-res` follows the idea of
+[Eloren1/bmpcc-og-full-res](https://github.com/Eloren1/bmpcc-og-full-res);
+`sd-highspeed-fix` reproduces the HSFIX of
+[Kranski/bmpcc-og-community-firmware](https://github.com/Kranski/bmpcc-og-community-firmware).
+The tooling is released under the MIT licence —
 see [LICENSE](LICENSE).

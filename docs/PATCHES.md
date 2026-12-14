@@ -40,7 +40,23 @@ and it appears in the GUI and `--patch` list automatically.
 | `image.version()` | current BlamOS version string |
 | `image.blob` | the editable `bytearray` |
 
+| `image.read_at(offset, n)` / `image.write_at(offset, raw)` | read/write at an offset in `image.blob` |
+
 After `apply()`, the framework calls `rebuild()` and verifies the result.
+
+## Describing a patch, stacking, and parameters
+
+A patch can declare more than `key`, `name` and `description`: `summary`, `category`,
+`limits`, `side_effects` (`SideEffect(code, text)`), `verified`, `writes`, `credits` and
+`params` (`Param(...)`). `list`, `info` and the GUI show these fields, and an optional `zh`
+dict carries a Traditional Chinese version of each text. See the module docstring of
+`bmpcc_pipeline/patches.py` and the patches in `docs/CLOCK_DNG_SD_PATCHES.md` for examples.
+
+Patches stack: `--patch` can be repeated and the patches are applied in **registration order**
+to the same image. Writes made through `write_u32`, `write_bytes`, `write_at` and `replace` are
+recorded per patch, and two different patches writing overlapping bytes is refused. Declare a
+`Param` and the CLI generates the flag; `apply()` receives the value (or the default) as a keyword
+argument.
 
 ## Rules of thumb
 
