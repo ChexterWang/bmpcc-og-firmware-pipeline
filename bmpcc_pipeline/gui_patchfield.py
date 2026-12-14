@@ -1,0 +1,271 @@
+"""The "Patches" block of the GUI: a tick list on the left, a description on the
+right, then the messages and the equivalent command line.
+
+Layout follows ``task_gui-html-mock/mock-v3``.  All state lives in a
+:class:`gui_model.PatchSelection`; this module only draws it and forwards clicks.
+"""
+
+import tkinter as tk
+from tkinter import messagebox, ttk
+
+from . import gui_text, patches
+from .gui_model import PatchSelection
+from .gui_text import t
+
+FONT = ("Segoe UI", 9)
+FONT_B = ("Segoe UI", 9, "bold")
+MONO = ("Consolas", 9)
+
+BADGE = {  # kind -> (background, foreground)
+    "verified": ("#dff0d8", "#2d6a2d"),
+    "test": ("#e6e6e6", "#444444"),
+    "experimental": ("#fdecc8", "#8a5a00"),
+    "fix": ("#d9e8fb", "#0a4a9a"),
+    "preference": ("#ece4f7", "#5a3a8a"),
+    "compat": ("#d8f0ee", "#1f6b66"),
+}
+LEVEL_FG = {"error": "#b00020", "warn": "#8a5a00", "notice": "#0a56c2", "info": "#555555"}
+FOCUS_BG = "#cfe0f7"
+
+
+def _badge(parent, kind, text, bg=None):
+    b, f = BADGE.get(kind, BADGE["test"])
+    return tk.Label(parent, text=text, bg=b, fg=f, font=("Segoe UI", 8), padx=4, pady=0)
+
+
+def ask_experimental(names):
+    return messagebox.askyesno(t("dlg_exp_title"), t("dlg_exp_body", names=names))
+
+
+class PatchField(ttk.Frame):
+    def __init__(self, master, selection=None, on_change=None, confirm_experimental=None,
+                 today=None):
+        super().__init__(master)
+        self.sel = selection or PatchSelection()
+        self.on_change = on_change
+        self.confirm = confirm_experimental or ask_experimental
+        self.today = today
+        self.focus_key = "rtc-year-base"
+        self._vars = {}        # checkbutton variables, rebuilt with the list
+        self._entries = {}     # (key, pid) -> Entry
+        self._build()
+        cb, self.on_change = self.on_change, None   # the parent may not be built yet
+        self.refresh(structural=True)
+        self.on_change = cb
+
+    # -- construction ----------------------------------------------------
+    def _build(self):
+        split = ttk.Frame(self)
+        split.pack(fill="both", expand=True, padx=8, pady=8)
+
+        left = ttk.Frame(split, width=350)
+        left.pack(side="left", fill="y")
+        left.pack_propagate(False)
+        self.canvas = tk.Canvas(left, bg="white", highlightthickness=1,
+                                highlightbackground="#a0a0a0")
+        sb = ttk.Scrollbar(left, orient="vertical", command=self.canvas.yview)
+        self.canvas.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        self.canvas.pack(side="left", fill="both", expand=True)
+        self.inner = tk.Frame(self.canvas, bg="white")
+        self._win = self.canvas.create_window((0, 0), window=self.inner, anchor="nw")
+        self.inner.bind("<Configure>", lambda e: self.canvas.configure(
+            scrollregion=self.canvas.bbox("all")))
+        self.canvas.bind("<Configure>", lambda e: self.canvas.itemconfigure(
+            self._win, width=e.width))
+        self.canvas.bind("<MouseWheel>", lambda e: self.canvas.yview_scroll(
+            -1 * (e.delta // 120), "units"))
+
+        right = ttk.Frame(split)
+        right.pack(side="left", fill="both", expand=True, padx=(8, 0))
+        self.detail = tk.Text(right, wrap="word", height=14, width=50, relief="solid",
+                              borderwidth=1, font=FONT, padx=10, pady=6, cursor="arrow")
+        dsb = ttk.Scrollbar(right, orient="vertical", command=self.detail.yview)
+        self.detail.configure(yscrollcommand=dsb.set)
+        dsb.pack(side="right", fill="y")
+        self.detail.pack(side="left", fill="both", expand=True)
+        self.detail.tag_configure("title", font=("Segoe UI", 11, "bold"))
+        self.detail.tag_configure("code", font=MONO, foreground="#666666")
+        self.detail.tag_configure("h", font=FONT_B, spacing1=10)
+        self.detail.tag_configure("exp", font=("Segoe UI", 8), background="#fdecc8",
+                                  foreground="#8a5a00")
+        self.detail.tag_configure("li", lmargin1=14, lmargin2=26)
+        self.detail.tag_configure("mono", font=MONO)
+        self.detail.tag_configure("dim", foreground="#666666")
+
+        self.summary = ttk.Label(self, foreground="#333333")
+        self.summary.pack(anchor="w", padx=10, pady=(0, 2))
+        self.msgs = tk.Frame(self)
+        self.msgs.pack(fill="x", padx=10)
+        self.cli_label = ttk.Label(self, foreground="#555555")
+        self.cli_label.pack(anchor="w", padx=10, pady=(4, 0))
+        self.cli_text = tk.Text(self, height=2, wrap="char", font=MONO, relief="solid",
+                                borderwidth=1, bg="#f4f4f2")
+        self.cli_text.pack(fill="x", padx=10, pady=(0, 8))
+
+    # -- list -----------------------------------------------------------------
+    def _rebuild_list(self):
+        for w in self.inner.winfo_children():
+            w.destroy()
+        self._vars.clear()
+        self._entries.clear()
+
+        def group(title_key, key_filter):
+            tk.Label(self.inner, text=t(title_key), bg="#efeeea", fg="#555555",
+                     font=FONT_B, anchor="w", padx=8, pady=3).pack(fill="x")
+            for p in patches.PATCHES.values():
+                if key_filter(p):
+                    self._row(p)
+
+        group("group_common", lambda p: p.category not in ("test", "experimental"))
+        group("group_test", lambda p: p.category in ("test", "experimental"))
+
+    def _row(self, p):
+        focus = p.key == self.focus_key
+        bg = FOCUS_BG if focus else "white"
+        row = tk.Frame(self.inner, bg=bg)
+        row.pack(fill="x")
+        var = tk.BooleanVar(value=p.key in self.sel.selected)
+        self._vars[p.key] = var
+        cb = tk.Checkbutton(row, variable=var, bg=bg, activebackground=bg,
+                            command=lambda k=p.key: self._toggle(k))
+        cb.pack(side="left", padx=(4, 0))
+        if p.status:  # packed before the name so a long name is cut, never the badge
+            _badge(row, p.status, t("status_" + p.status)).pack(side="right", padx=6)
+        name = tk.Label(row, text=p.tr("name", gui_text.LANG), bg=bg, font=FONT_B,
+                        anchor="w")
+        name.pack(side="left", fill="x", expand=True, pady=4)
+        for w in (row, name):
+            w.bind("<Button-1>", lambda e, k=p.key: self._focus(k))
+        if p.key in self.sel.selected:
+            for q in p.params:
+                self._subrow(p, q, bg="#fafaf8" if not focus else "#dfe9f8")
+        tk.Frame(self.inner, bg="#ecebe8", height=1).pack(fill="x")
+
+    def _subrow(self, p, q, bg):
+        row = tk.Frame(self.inner, bg=bg)
+        row.pack(fill="x")
+        tk.Label(row, text="└", bg=bg, fg="#999999", font=MONO).pack(side="left", padx=(26, 2))
+        on = (p.key, q.id) in self.sel.custom
+        var = tk.BooleanVar(value=on)
+        label = q.label_zh if gui_text.LANG == "zh" and q.label_zh else q.label
+        tk.Checkbutton(row, text=f"{t('customize')} {label}", variable=var, bg=bg,
+                       activebackground=bg, font=FONT,
+                       command=lambda k=p.key, i=q.id, v=var: self._custom(k, i, v.get())
+                       ).pack(side="left")
+        ent = tk.Entry(row, width=8, font=MONO,
+                       state="normal" if on else "disabled")
+        ent.insert(0, self.sel.value_of(p.key, q.id))
+        if not on:
+            ent.configure(state="disabled", disabledbackground="#ecebe8")
+        ent.pack(side="left", padx=4, pady=3)
+        ent.bind("<KeyRelease>", lambda e, k=p.key, i=q.id, w=ent: self._typed(k, i, w))
+        self._entries[(p.key, q.id)] = ent
+        if not on:
+            tk.Label(row, text=t("is_default"), bg=bg, fg="#777777",
+                     font=("Segoe UI", 8)).pack(side="left")
+
+    # -- clicks ----------------------------------------------------------------------
+    def _focus(self, key):
+        self.focus_key = key
+        self.refresh(structural=True)
+
+    def _toggle(self, key):
+        on = self._vars[key].get()
+        patch = patches.get_patch(key)
+        if on and patch.experimental:
+            if not self.confirm(patch.tr("name", gui_text.LANG)):
+                self._vars[key].set(False)
+                return
+        self.sel.set_selected(key, on)
+        self.focus_key = key
+        self.refresh(structural=True)
+
+    def _custom(self, key, pid, on):
+        self.sel.set_custom(key, pid, on)
+        self.focus_key = key
+        self.refresh(structural=True)
+        if on:
+            self._entries[(key, pid)].focus_set()
+
+    def _typed(self, key, pid, entry):
+        self.sel.set_value(pid, entry.get())
+        self.refresh(structural=False)
+
+    # -- drawing ----------------------------------------------------------------------
+    def refresh(self, structural=True):
+        ev = self.sel.evaluate(self.today)
+        if structural:
+            self._rebuild_list()
+            self._draw_detail()
+        for (key, pid), ent in self._entries.items():
+            bad = (key, pid) in ev.bad_params and str(ent.cget("state")) == "normal"
+            ent.configure(bg="#ffd9d9" if bad else "white")
+        self.summary.configure(
+            text=(f"{t('apply_order')} {' → '.join(ev.order)}" if ev.order
+                  else t("none_selected")))
+        for w in self.msgs.winfo_children():
+            w.destroy()
+        for i in ev.issues:
+            if i.level == "info":
+                continue
+            tk.Label(self.msgs, text="• " + i.text(gui_text.LANG), fg=LEVEL_FG[i.level],
+                     font=FONT, wraplength=760, justify="left", anchor="w"
+                     ).pack(fill="x", anchor="w")
+        self.cli_label.configure(text=t("cli_label"))
+        self.cli_text.configure(state="normal")
+        self.cli_text.delete("1.0", "end")
+        self.cli_text.insert("1.0", ev.cli)
+        self.cli_text.configure(state="disabled")
+        self.last = ev
+        if self.on_change:
+            self.on_change(ev)
+
+    def _draw_detail(self):
+        lang = gui_text.LANG
+        p = patches.get_patch(self.focus_key)
+        d = p.to_dict()
+        w = self.detail
+        w.configure(state="normal")
+        w.delete("1.0", "end")
+
+        def put(text, *tags):
+            w.insert("end", text, tags)
+
+        def heading(key):
+            put(t(key) + "\n", "h")
+
+        def bullets(items):
+            for x in items:
+                put("•  " + x + "\n", "li")
+
+        put(d["name"][lang] + "  ", "title")
+        put(d["key"], "code")
+        if d["experimental"]:
+            put("  " + t("badge_experimental") + " ", "exp")
+        put("\n")
+        put(d["description"][lang] + "\n")
+        heading("h_limits")
+        bullets([x[lang] for x in d["limits"]])
+        if d["side_effects"]:
+            heading("h_after")
+            bullets([s["text"][lang] for s in d["side_effects"]])
+        if d["params"]:
+            heading("h_options")
+            for q in d["params"]:
+                put(q["label"][lang], "h")
+                put(" — " + q["hint"][lang] + "\n")
+                put(f"{t('opt_default')}: ", "dim")
+                put(str(q["default"]), "mono")
+                put(f"   {t('opt_flag')}: ", "dim")
+                put(q["flag"] + "\n", "mono")
+            put(t("opt_how") + "\n", "dim")
+        heading("h_verified")
+        put(d["verified"][lang] + "\n")
+        heading("h_writes")
+        put(d["writes"][lang] + "\n", "mono")
+        if d["credits"]:
+            heading("h_credits")
+            bullets([x[lang] for x in d["credits"]])
+        w.configure(state="disabled")
+        w.yview_moveto(0)

@@ -181,7 +181,7 @@ def _add_lang(p):
                    help="language of patch texts (default: $BMPCC_LANG, else en)")
 
 
-def main(argv=None):
+def build_parser():
     ap = argparse.ArgumentParser(prog="bmpcc-pipeline")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
@@ -231,6 +231,11 @@ def main(argv=None):
     p.add_argument("exe", help="path to CameraSetup.exe")
     p.set_defaults(func=_cmd_camsetup_restore)
 
+    return ap
+
+
+def main(argv=None):
+    ap = build_parser()
     ns = ap.parse_args(argv)
     return ns.func(ns) or 0
 

@@ -88,6 +88,11 @@ class Param:
     hint_zh: str = ""
     validate: object = None
 
+def _type_word(t):
+    """Plain words for a parameter type, as (English, Chinese) with the article."""
+    return {int: ("a whole number", "整數"), str: ("text", "文字")}.get(t, (t.__name__, t.__name__))
+
+
 
 def _pair(en, zh):
     return {"en": en, "zh": zh or en}
@@ -100,6 +105,7 @@ class Patch:
     summary = ""
     description = ""
     category = "preference"
+    status = ""  # verified | test | experimental: shown as a badge by front ends
     experimental = False
     limits = ()
     side_effects = ()
@@ -133,7 +139,7 @@ class Patch:
             try:
                 out[p.id] = self._coerce(p, raw)
             except (TypeError, ValueError):
-                raise ValueError(f"{p.label} must be a valid {p.type.__name__}: {raw!r}")
+                raise ValueError(f"{p.label} must be {_type_word(p.type)[0]}: {raw!r}")
         return out
 
     def validate(self, values, today=None):
@@ -147,8 +153,8 @@ class Patch:
             except (TypeError, ValueError):
                 issues.append(Issue(
                     "error", self.key, "param-type",
-                    f"{p.label} must be a valid {p.type.__name__}.",
-                    f"{p.label_zh or p.label} 必須是有效的 {p.type.__name__}。"))
+                    f"{p.label} must be {_type_word(p.type)[0]}.",
+                    f"{p.label_zh or p.label} 必須是{_type_word(p.type)[1]}。"))
                 continue
             for level, en, zh in (p.validate(value, today) if p.validate else ()) or ():
                 issues.append(Issue(level, self.key, "param-" + p.id, en, zh))
@@ -179,6 +185,7 @@ class Patch:
             "key": self.key,
             "code": self.code,
             "category": self.category,
+            "status": self.status,
             "experimental": self.experimental,
             "name": pair("name"),
             "summary": pair("summary"),
@@ -217,6 +224,7 @@ class VersionBump(Patch):
         "changes. Use this to prove the patch/flash pipeline works."
     )
     category = "test"
+    status = "test"
     limits = (
         "The version string must be exactly 3 characters.",
         "When the version is not 2.1, the original Camera Setup decides an "
@@ -257,6 +265,7 @@ class Enable60p(Patch):
         "video pipeline has no 60p timing. For research only."
     )
     category = "experimental"
+    status = "experimental"
     experimental = True
     limits = (
         "Preview and recording are broken; not usable in practice.",
@@ -360,6 +369,7 @@ class FixTimeAdjust(Patch):
         "e.g. 10:00 down becomes 09:59."
     )
     category = "fix"
+    status = "verified"
     limits = (
         "Stock 2.1 (BlamOS) images only; the original instructions are checked "
         "word by word before patching, and the build is refused on any mismatch.",
@@ -470,6 +480,7 @@ class RtcYearBase(Patch):
         "2000-01-01, and the menu year range becomes N to 2099."
     )
     category = "preference"
+    status = "verified"
     limits = (
         "After flashing, the value stored in the RTC is read shifted; you must "
         "re-sync the time with the original Camera Setup from Program Files.",
@@ -501,8 +512,8 @@ class RtcYearBase(Patch):
               "0x4881817C, 0x488181C4).")
     params = (
         Param("year_base", "--year-base", int, 2024, "Year base", "年份基準",
-              "Integer; 2000 up to this year is recommended",
-              "整數，建議 2000 到今年", validate=_check_year_base),
+              "A year, for example 2024. Allowed: this year minus 99 up to this year; 2000 or later is recommended.",
+              "西元年，例如 2024。可用範圍：今年減 99 到今年；建議 2000 以後。", validate=_check_year_base),
     )
     zh = {
         "name": "RTC 年份基準",
@@ -550,13 +561,14 @@ class DngNativeRes(Patch):
         "RAW clips no longer need an exiftool batch step afterwards."
     )
     category = "preference"
+    status = "verified"
     experimental = True
     limits = (
         "Affects CinemaDNG (RAW) only; ProRes is unchanged (tested).",
         "Changes the header declaration, not the sensor readout mode.",
         "How the extra edge pixels are treated is up to the editing software; "
         "Resolve shows 1952x1112 with clean edges (tested).",
-        "Marked experimental by the project owner's decision (2026-12-14), so "
+        "Marked experimental, so "
         "building a combination that includes it needs --allow-experimental.",
     )
     verified = ("Hardware-verified 2026-11-08: exiftool reads 1952x1112 / (0,0); "
@@ -574,7 +586,7 @@ class DngNativeRes(Patch):
         "limits": ("只影響 CinemaDNG（RAW）；ProRes 不變（已實測）。",
                    "改的是檔頭宣告，不是感光元件的擷取模式。",
                    "多出來的邊緣像素怎麼處理由後製軟體決定；Resolve 顯示 1952×1112、邊緣正常（已實測）。",
-                   "依專案擁有者 2026-12-14 的決定標為 experimental，所以含它的組合要加 "
+                   "標為 experimental，所以含它的組合要加 "
                    "--allow-experimental 才能 build。"),
         "verified": "2026-11-08 實機驗證：exiftool 讀到 1952×1112 / (0,0)，Resolve 解析度與邊緣正常，"
                     "相機回放 2K RAW 正常。",
@@ -613,6 +625,7 @@ class SdHighspeedFix(Patch):
         "this camera never sets up)."
     )
     category = "compat"
+    status = "verified"
     limits = (
         "Changes only 3 words; the FPGA image is untouched. Stock 2.1 images only.",
         "It cannot make a slow card fast: RAW needs roughly 60 MB/s sustained "
