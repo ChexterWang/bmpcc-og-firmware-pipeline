@@ -303,8 +303,359 @@ class Enable60p(Patch):
 
 
 # ---------------------------------------------------------------------------
+# Helpers shared by the instruction-level patches below.
+
+def _words(*ws):
+    return b"".join(struct.pack(">I", w) for w in ws)
+
+
+def _expect(image, va, words):
+    """Refuse to patch unless ``va`` holds exactly the stock instruction words."""
+    fo = image.va2fo(va)
+    got = bytes(image.blob[fo:fo + 4 * len(words)])
+    if got != _words(*words):
+        raise ValueError(f"unexpected bytes at {va:#x}: {got.hex()}")
+
+
+def _expect_at(image, fo, raw):
+    """Same as :func:`_expect` for a blob (file) offset."""
+    got = image.read_at(fo, len(raw))
+    if got != raw:
+        raise ValueError(f"unexpected bytes at blob offset {fo:#x}: {got.hex()}")
+
+
+def _brid(pc, target):
+    off = (target - pc) & 0xFFFFFFFF
+    if not (off < 0x8000 or off >= 0xFFFF8000):
+        raise ValueError("branch target out of 16-bit range")
+    return 0xB8100000 | (off & 0xFFFF)
+
+
+_NOP = 0x80000000
+
+
+# ---------------------------------------------------------------------------
+# P1: fix-time-adjust
+
+_ADJ_HOUR = 0x488183D8
+_ADJ_MIN = 0x488183FC
+_NORMALIZER = 0x488181E0
+
+
+def _adj_stock(field):
+    """The stock ``adjust_<field>`` function: 9 words."""
+    return [0xE0850000 | field, 0x3021FFE4, 0xF9E10000, 0x10C62000,
+            None, 0xF0C50000 | field, 0xE9E10000, 0xB60F0008, 0x3021001C]
+
+
+class FixTimeAdjust(Patch):
+    key = "fix-time-adjust"
+    code = "P1"
+    name = "Fix time adjust"
+    summary = "Fixes hour/minute jumping to a wrong value when adjusted down"
+    description = (
+        "Fixes time setting: when hours or minutes are adjusted down from 00, "
+        "a u8 underflow jumps to a wrong value (minutes jump to 15). Two small "
+        "functions are rewritten so that adjusting down borrows correctly, "
+        "e.g. 10:00 down becomes 09:59."
+    )
+    category = "fix"
+    limits = (
+        "Stock 2.1 (BlamOS) images only; the original instructions are checked "
+        "word by word before patching, and the build is refused on any mismatch.",
+        "Month wrap-around is not handled: January stays at January when "
+        "adjusted down, and December wraps to January of the same year "
+        "(original behavior).",
+        "Borrow semantics are confirmed: 10:00 down gives 09:59.",
+    )
+    verified = ("Hardware-verified 2026-11-07: hours and minutes adjust down "
+                "correctly, and the times in recording file names are correct.")
+    writes = "Rewrites 2 small functions (VA 0x488183D8-0x4881841F, 72 bytes)."
+    zh = {
+        "name": "修正時間調整",
+        "summary": "修正時、分往下調會跳到 15 的 bug",
+        "description": "修正時間設定：時、分從 00 往下調時，因為 u8 溢位會跳到錯誤的值"
+                       "（分鐘會跳到 15）。改寫兩個小函式，往下調改成借位，例如 10:00 往下變 09:59。",
+        "limits": ("只支援 stock 2.1（BlamOS）映像；套用前逐字核對原始指令，不符就拒絕。",
+                   "月份循環不處理：1 月往下停在 1 月、12 月往上變成同年 1 月，維持原行為。",
+                   "借位語意已確認：10:00 往下得 09:59。"),
+        "verified": "2026-11-07 實機驗證：時、分往下調正常，錄影檔名的時間正常。",
+        "writes": "改寫 2 個小函式（VA 0x488183D8-0x4881841F，72 bytes）。",
+    }
+
+    def apply(self, image, **kwargs):
+        for va, field in ((_ADJ_HOUR, 88), (_ADJ_MIN, 89)):
+            words = _adj_stock(field)
+            words[4] = 0xB9F40000 | ((_NORMALIZER - (va + 16)) & 0xFFFF)  # brlid r15, normalizer
+            _expect(image, va, words)
+        hour = [
+            0xE0850058,                          # lbui  r4, r5, 88   hour
+            0x10843000,                          # addk  r4, r4, r6   + delta
+            0x30840018,                          # addik r4, r4, 24   + 24
+            0xF0850058,                          # sbi   r4, r5, 88
+            0xE0850057,                          # lbui  r4, r5, 87   day
+            0x3084FFFF,                          # addik r4, r4, -1   - 1
+            _brid(_ADJ_HOUR + 0x18, _NORMALIZER),  # brid normalizer (tail call)
+            0xF0850057,                          # sbi   r4, r5, 87   (delay slot)
+            _NOP,
+        ]
+        minute = [
+            0xE0850059,                          # lbui  r4, r5, 89   minute
+            0x10843000,                          # addk  r4, r4, r6   + delta
+            0x3084003C,                          # addik r4, r4, 60   + 60
+            0xF0850059,                          # sbi   r4, r5, 89
+            _brid(_ADJ_MIN + 0x10, _ADJ_HOUR),   # brid adjust_hour (hour -1)
+            0x30C0FFFF,                          # addik r6, r0, -1   (delay slot)
+            _NOP, _NOP, _NOP,
+        ]
+        image.write_bytes(_ADJ_HOUR, _words(*hour))
+        image.write_bytes(_ADJ_MIN, _words(*minute))
+
+
+# ---------------------------------------------------------------------------
+# P2: rtc-year-base
+
+# (VA, stock word, immediate as a function of the year base N)
+_P2_SITES = (
+    (0x487A793C, 0x30E707D0, lambda n: n),       # RTC read  +2000 -> +N
+    (0x487A7AA4, 0x3273F830, lambda n: -n),      # RTC write -2000 -> -N
+    (0x4881817C, 0x30A007CF, lambda n: n - 1),   # UI clamp  1999  -> N-1
+    (0x488181C4, 0x306007D0, lambda n: n),       # UI clamp  2000  -> N
+)
+
+
+def _check_year_base(n, today):
+    out = []
+    year = today.year
+    for v, what in ((n, "N"), (n - 1, "N-1"), (-n, "-N")):
+        if not -32768 <= v <= 32767:
+            out.append(("error",
+                        f"Year base {n}: {what} does not fit the signed 16-bit instruction immediate.",
+                        f"Year base {n}：{what} 超出 16-bit 有號立即值範圍。"))
+            return out
+    if n > year:
+        out.append(("error",
+                    f"Year base {n} is later than this year ({year}): today's date could not be written to the RTC.",
+                    f"Year base {n} 大於今年（{year}）：今年的日期會寫不進 RTC。"))
+    elif n < year - 99:
+        out.append(("error",
+                    f"Year base {n} is too small: the RTC stores only 99 years from the base year, so this year ({year}) would fall outside.",
+                    f"Year base {n} 太小：RTC 只能存從基準年起算的 99 年，今年（{year}）會超出。"))
+    elif n > 2099:
+        out.append(("error",
+                    "Year base cannot be later than 2099 (the menu year limit).",
+                    "Year base 不能大於 2099（選單年份上限）。"))
+    else:
+        if n < 2000:
+            out.append(("warn",
+                        f"Year base {n} is before 2000: file timestamps before 2000 take a different code path and the behavior is untested.",
+                        f"Year base {n} 小於 2000：早於 2000 年的檔案時間戳走不同路徑，行為沒測過。"))
+        if n == 2000:
+            out.append(("info", "Year base 2000 is the same as stock, so nothing changes.",
+                        "Year base 2000 與 stock 相同，等於沒改。"))
+        out.append(("info",
+                    f"The menu year range will be {n} to {min(n + 99, 2099)}; after a clock reset the camera shows {n}-01-01 08:00.",
+                    f"選單年份可調範圍會是 {n} 到 {min(n + 99, 2099)}；時鐘重設後顯示 {n}-01-01 08:00。"))
+    return out
+
+
+class RtcYearBase(Patch):
+    key = "rtc-year-base"
+    code = "P2"
+    name = "RTC year base"
+    summary = "Default year after a clock reset becomes N (default 2024)"
+    description = (
+        "Changes the RTC year base from 2000 to N. After the clock fails or the "
+        "battery runs out, the camera resets to N-01-01 08:00 instead of "
+        "2000-01-01, and the menu year range becomes N to 2099."
+    )
+    category = "preference"
+    limits = (
+        "After flashing, the value stored in the RTC is read shifted; you must "
+        "re-sync the time with the original Camera Setup from Program Files.",
+        "A copy of the updater patched with camsetup-patch never syncs the "
+        "time; use it only for flashing.",
+        "N cannot be later than this year (today would not be writable to the "
+        "RTC; the camera ignores syncing and the menu cannot go below N), "
+        "earlier than this year minus 99, or later than 2099.",
+        "N of 2000 or later is recommended: file timestamps before 2000 take a "
+        "different code path. N = 2000 changes nothing (same as stock).",
+        "N does not need to be a multiple of 4: the leap-year logic works on "
+        "the absolute year, independent of the base (tested 2026-12-14).",
+    )
+    side_effects = (
+        SideEffect(
+            "resync-clock",
+            "After flashing, re-sync the time with the original Camera Setup "
+            "(open the program first, then plug in the camera).",
+            "刷入後須用原版 Camera Setup 重新同步時間（先開程式再插相機）。"),
+    )
+    verified = (
+        "Hardware-verified for N=2024 (2026-11-08) and N=2020, N=2026 "
+        "(2026-12-14); the N=2028 negative test (N later than this year) "
+        "failed cleanly: syncing had no effect and the menu year floor was N. "
+        "Other N within the window are inferred from the code structure, not "
+        "tested; N below 2000 is untested."
+    )
+    writes = ("4 instruction immediates (VA 0x487A793C, 0x487A7AA4, "
+              "0x4881817C, 0x488181C4).")
+    params = (
+        Param("year_base", "--year-base", int, 2024, "Year base", "年份基準",
+              "Integer; 2000 up to this year is recommended",
+              "整數，建議 2000 到今年", validate=_check_year_base),
+    )
+    zh = {
+        "name": "RTC 年份基準",
+        "summary": "時鐘重設後的預設年份改成 N（預設 2024）",
+        "description": "把 RTC 的年份基準從 2000 改成 N。時鐘失效或電池耗盡後，相機會重設成 "
+                       "N-01-01 08:00，而不是 2000-01-01；選單的年份可調範圍變成 N 到 2099。",
+        "limits": ("刷入後 RTC 內的值會被平移解讀，必須用 Program Files 的原版 Camera Setup 重新同步時間。",
+                   "用 camsetup-patch 過的副本 exe 永遠不會同步時間，只能拿來刷機。",
+                   "N 不能大於今年（今年的日期寫不進 RTC，同步無效，選單也調不到 N 以下）；"
+                   "也不能小於今年減 99，不能大於 2099。",
+                   "建議 N 不小於 2000：早於 2000 年的檔案時間戳走不同路徑。N=2000 等於沒改，與 stock 相同。",
+                   "N 不必是 4 的倍數：閏年判斷作用於絕對年份，與基準無關（2026-12-14 實測）。"),
+        "verified": "N=2024（2026-11-08）、N=2020 與 N=2026（2026-12-14）已實機驗證；N=2028 負面測試"
+                    "（N 大於今年）乾淨失敗：同步無效、選單年份下界等於 N；窗口內其他 N 為結構推論，"
+                    "未實測；N 小於 2000 未測。",
+        "writes": "4 個指令立即值（VA 0x487A793C、0x487A7AA4、0x4881817C、0x488181C4）。",
+    }
+
+    def apply(self, image, year_base=2024, **kwargs):
+        errors = [en for lvl, en, _ in _check_year_base(year_base, datetime.date.today())
+                  if lvl == "error"]
+        if errors:
+            raise ValueError(errors[0])
+        for va, stock, imm in _P2_SITES:
+            _expect(image, va, [stock])
+            image.write_u32(va, (stock & 0xFFFF0000) | (imm(year_base) & 0xFFFF))
+
+
+# ---------------------------------------------------------------------------
+# P3: dng-native-res
+
+_MODE_BASE = 0x48865C6C
+_MODE_STRIDE = 0x48
+
+
+class DngNativeRes(Patch):
+    key = "dng-native-res"
+    code = "P3"
+    name = "DNG native resolution"
+    summary = "RAW is saved directly at 1952x1112"
+    description = (
+        "Sets the DNG header DefaultCropOrigin and DefaultCropSize to (0,0) and "
+        "1952x1112. The camera already captures 1952x1112; the header only "
+        "declared the central 1920x1080 as the visible area. With this patch "
+        "RAW clips no longer need an exiftool batch step afterwards."
+    )
+    category = "preference"
+    experimental = True
+    limits = (
+        "Affects CinemaDNG (RAW) only; ProRes is unchanged (tested).",
+        "Changes the header declaration, not the sensor readout mode.",
+        "How the extra edge pixels are treated is up to the editing software; "
+        "Resolve shows 1952x1112 with clean edges (tested).",
+        "Marked experimental by the project owner's decision (2026-12-14), so "
+        "building a combination that includes it needs --allow-experimental.",
+    )
+    verified = ("Hardware-verified 2026-11-08: exiftool reads 1952x1112 / (0,0); "
+                "Resolve shows the resolution and edges correctly; in-camera "
+                "playback of 2K RAW is normal.")
+    writes = ("The DefaultCropOrigin/DefaultCropSize fields of the five 2K "
+              "(CinemaDNG) mode descriptors (modes 5 to 9).")
+    credits = ("Concept from Eloren1/bmpcc-og-full-res (exiftool batch script)",)
+    zh = {
+        "name": "DNG 原生解析度",
+        "summary": "RAW 直接存成 1952×1112",
+        "description": "把 DNG 檔頭的 DefaultCropOrigin 與 DefaultCropSize 改成 (0,0) 和 1952×1112。"
+                       "相機本來就擷取 1952×1112 的影像，只是檔頭宣告只顯示中間的 1920×1080；"
+                       "改完後 RAW 不必再事後用 exiftool 批次改。",
+        "limits": ("只影響 CinemaDNG（RAW）；ProRes 不變（已實測）。",
+                   "改的是檔頭宣告，不是感光元件的擷取模式。",
+                   "多出來的邊緣像素怎麼處理由後製軟體決定；Resolve 顯示 1952×1112、邊緣正常（已實測）。",
+                   "依專案擁有者 2026-12-14 的決定標為 experimental，所以含它的組合要加 "
+                   "--allow-experimental 才能 build。"),
+        "verified": "2026-11-08 實機驗證：exiftool 讀到 1952×1112 / (0,0)，Resolve 解析度與邊緣正常，"
+                    "相機回放 2K RAW 正常。",
+        "writes": "五個 2K（CinemaDNG）模式描述（模式 5 到 9）裡的 DefaultCropOrigin 與 DefaultCropSize 欄位。",
+        "credits": ("概念來自 Eloren1/bmpcc-og-full-res（exiftool 批次腳本）",),
+    }
+
+    def apply(self, image, **kwargs):
+        for i in range(5, 10):
+            e = _MODE_BASE + i * _MODE_STRIDE
+            _expect(image, e, [1952, 1112])                    # capture w/h
+            _expect(image, e + 56, [16, 16, 1920, 1080])       # crop origin / size
+            image.write_bytes(e + 56, _words(0, 0, 1952, 1112))
+
+
+# ---------------------------------------------------------------------------
+# SD: sd-highspeed-fix (reproduces the 3 changes of Kranski's HSFIX image)
+
+#: (blob offset of the stock bytes to check, stock, offset to write, new bytes)
+_SD_SITES = (
+    (0xDEE4, bytes.fromhex("12630000"), 0xDEE5, bytes.fromhex("60")),
+    (0xE980, bytes.fromhex("AB180001"), 0xE980, bytes.fromhex("13000000")),
+    (0xEA94, bytes.fromhex("30E03103"), 0xEA96, bytes.fromhex("FFF1")),
+)
+
+
+class SdHighspeedFix(Patch):
+    key = "sd-highspeed-fix"
+    code = "SD"
+    name = "SD card high-speed fix"
+    summary = "Newer SDXC cards are recognized and can record RAW"
+    description = (
+        "Lets newer SDXC cards be recognized and record RAW: relaxes the "
+        "card-register (CSD) check, ignores SCR read errors, and asks for plain "
+        "High Speed (3.3 V) instead of UHS (UHS needs 1.8 V signalling, which "
+        "this camera never sets up)."
+    )
+    category = "compat"
+    limits = (
+        "Changes only 3 words; the FPGA image is untouched. Stock 2.1 images only.",
+        "It cannot make a slow card fast: RAW needs roughly 60 MB/s sustained "
+        "write (23.98-25p) or 75 MB/s (30p); a 45 MB/s card drops frames.",
+        "The speed printed on a card is usually its read speed; measure write "
+        "speed with CrystalDiskMark (SEQ1M Q1T1, 8 GiB).",
+        "Combined with P1, P2, P3: the changed locations do not overlap "
+        "(offline comparison), but the combined behavior has not been tested "
+        "on hardware.",
+    )
+    verified = ("Tested by the source author on cards such as SanDisk Extreme "
+                "64GB and Lexar SILVER PRO 128GB; not tested on this camera yet.")
+    writes = "3 words (blob offsets 0xDEE4, 0xE980, 0xEA94)."
+    credits = ("Kranski/bmpcc-og-community-firmware (HSFIX)",)
+    zh = {
+        "name": "SD 卡高速修正",
+        "summary": "新型 SDXC 卡可辨識並錄 RAW",
+        "description": "讓較新的 SDXC 卡能被辨識並錄 RAW：放寬卡片暫存器（CSD）檢查，"
+                       "忽略 SCR 讀取錯誤，速度切換改要求 High Speed（3.3 V）而不是 UHS"
+                       "（UHS 需要 1.8 V，這台相機不會設定）。",
+        "limits": ("只改 3 個 word，FPGA 映像不動；只支援 stock 2.1 映像。",
+                   "不能讓慢卡變快：RAW 約需持續寫入 60 MB/s（23.98–25p）或 75 MB/s（30p），"
+                   "45 MB/s 的卡會掉幀。",
+                   "卡上標示的速度通常是讀取速度；寫入速度要用 CrystalDiskMark（SEQ1M Q1T1、8 GiB）量。",
+                   "與 P1、P2、P3 疊加：離線比對改動位置不重疊，但疊加後的實機行為沒測過。"),
+        "verified": "來源作者在 SanDisk Extreme 64GB、Lexar SILVER PRO 128GB 等卡上實測通過；本機尚未實測。",
+        "writes": "3 個 word（blob 偏移 0xDEE4、0xE980、0xEA94）。",
+        "credits": ("Kranski/bmpcc-og-community-firmware（HSFIX）",),
+    }
+
+    def apply(self, image, **kwargs):
+        for check_fo, stock, fo, new in _SD_SITES:
+            _expect_at(image, check_fo, stock)
+        for check_fo, stock, fo, new in _SD_SITES:
+            image.write_at(fo, new)
+
+
+# ---------------------------------------------------------------------------
 # Registry.  The order here is the order patches are applied.
-PATCHES = {p.key: p for p in (VersionBump(), Enable60p())}
+PATCHES = {p.key: p for p in (
+    FixTimeAdjust(), RtcYearBase(), DngNativeRes(), SdHighspeedFix(),
+    VersionBump(), Enable60p(),
+)}
 
 
 def get_patch(key):
@@ -350,7 +701,26 @@ def _rule_version_with_rtc(keys, params):
         "版本號不是 2.1：原版 Camera Setup 會判定需要更新，之後無法用它同步時間。")]
 
 
-RULES = [_rule_version_with_rtc]
+def _rule_sd_untested(keys, params):
+    """Until the SD fix has been tested on the camera, say so (and drop this
+    rule once it has: see plan-v2 D17)."""
+    if "sd-highspeed-fix" not in keys:
+        return []
+    if keys & {"fix-time-adjust", "rtc-year-base", "dng-native-res"}:
+        return [Issue(
+            "warn", "sd-highspeed-fix", "combo-sd-untested",
+            "sd-highspeed-fix combined with other patches has not been tested "
+            "on hardware (the changed locations do not overlap, per offline "
+            "comparison).",
+            "sd-highspeed-fix 與其他 patch 疊加的實機行為尚未測（離線比對位置不重疊）。")]
+    return [Issue(
+        "info", "sd-highspeed-fix", "sd-untested",
+        "sd-highspeed-fix has not been tested on this camera; RAW needs a card "
+        "with at least 60 MB/s sustained write.",
+        "sd-highspeed-fix 本機尚未實測；RAW 需要持續寫入 60 MB/s 以上的卡。")]
+
+
+RULES = [_rule_version_with_rtc, _rule_sd_untested]
 
 
 def check(keys, params=None, today=None):
