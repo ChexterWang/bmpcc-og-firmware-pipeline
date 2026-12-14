@@ -4,18 +4,23 @@ from .patcher import (
     STOCK_SHA256,
     FirmwareImage,
     CameraSetup,
+    PatchConflictError,
     build_patched,
     inspect,
     verify,
 )
-from .patches import PATCHES, get_patch
+from .patches import PATCHES, build_selected, check, get_patch, ordered
 
 __all__ = [
     "STOCK_SHA256",
     "FirmwareImage",
     "CameraSetup",
+    "PatchConflictError",
     "build_patched",
+    "build_selected",
+    "check",
     "inspect",
+    "ordered",
     "verify",
     "PATCHES",
     "get_patch",

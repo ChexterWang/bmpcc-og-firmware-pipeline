@@ -9,9 +9,11 @@ official updater.
 This module provides:
 
 * :class:`FirmwareImage` - parse the container, find/read/write the BlamOS ELF
-  by virtual address, and rebuild a byte-exact container.
+  by virtual address, and rebuild a byte-exact container.  Every write is
+  recorded per patch so that two patches writing to overlapping bytes are
+  refused (:class:`PatchConflictError`).
 * :func:`verify`, :func:`inspect` - integrity and identity helpers.
-* :func:`build_patched` - apply a patch object and re-verify.
+* :func:`build_patched` - apply one or more patch objects and re-verify.
 * :class:`CameraSetup` - optional helper that toggles the updater's
   "firmware is current" check so a same-version image can be re-flashed.
 """
@@ -30,6 +32,10 @@ STOCK_SHA256 = "652f9da909706cace1ca24b4eb14b7ce4504c2cabce5999ebc54ffc6dc7f162c
 _VERSION_RE = re.compile(rb"2\.\d\x00")
 
 
+class PatchConflictError(ValueError):
+    """Two different patches tried to write to overlapping bytes."""
+
+
 class FirmwareImage:
     """A parsed ``data-bd73.bin`` image with an editable BlamOS blob."""
 
@@ -39,6 +45,10 @@ class FirmwareImage:
         self.secs = [{"hdr": s["hdr"], "dec": bytes(s["dec"])} for s in self.orig]
         self.si, self.elf = self._find_blamos()
         self.blob = bytearray(self.secs[self.si]["dec"])
+        #: key of the patch currently being applied (set by build_patched)
+        self.owner = None
+        #: every write so far as ``(owner, start, end)`` blob offsets
+        self.writes = []
 
     def _find_blamos(self):
         best = None
@@ -53,6 +63,23 @@ class FirmwareImage:
             raise ValueError("no BlamOS ELF segment found in this image")
         return best[1], best[2]
 
+    # -- write tracking --------------------------------------------------
+    def _claim(self, fo, length):
+        """Record a write of ``length`` bytes at blob offset ``fo``.
+
+        Overlap with bytes written by the *same* owner is allowed; overlap with
+        another owner's bytes is refused, so the result never depends on the
+        order in which patches are applied.
+        """
+        end = fo + length
+        for owner, s, e in self.writes:
+            if owner != self.owner and fo < e and s < end:
+                raise PatchConflictError(
+                    f"patch {self.owner!r} writes blob bytes {fo:#x}-{end:#x} "
+                    f"that patch {owner!r} already wrote ({s:#x}-{e:#x})"
+                )
+        self.writes.append((self.owner, fo, end))
+
     # -- address helpers -------------------------------------------------
     def va2fo(self, va):
         fo = self.elf.va2fo(va)
@@ -66,10 +93,23 @@ class FirmwareImage:
 
     def write_u32(self, va, value):
         fo = self.va2fo(va)
+        self._claim(fo, 4)
         struct.pack_into(self.elf.end + "I", self.blob, fo, value)
 
     def write_bytes(self, va, raw):
         fo = self.va2fo(va)
+        self._claim(fo, len(raw))
+        self.blob[fo:fo + len(raw)] = raw
+
+    def read_at(self, fo, length):
+        """Read ``length`` bytes at a blob (file) offset."""
+        return bytes(self.blob[fo:fo + length])
+
+    def write_at(self, fo, raw):
+        """Write ``raw`` at a blob (file) offset, recording the write."""
+        if fo < 0 or fo + len(raw) > len(self.blob):
+            raise ValueError(f"blob offset {fo:#x}+{len(raw)} is out of range")
+        self._claim(fo, len(raw))
         self.blob[fo:fo + len(raw)] = raw
 
     def replace(self, old, new, limit=1):
@@ -78,6 +118,7 @@ class FirmwareImage:
         if n != limit:
             raise ValueError(f"expected {limit} occurrence(s) of {old!r}, found {n}")
         off = self.blob.find(old)
+        self._claim(off, len(old))
         self.blob[off:off + len(old)] = new
 
     def version(self):
@@ -120,15 +161,38 @@ def inspect(data):
     return info
 
 
-def build_patched(data, patch, **kwargs):
-    """Apply a patch object to stock bytes and return verified container bytes."""
+def build_patched(data, patches, params=None, dry_run=False, **kwargs):
+    """Apply one or more patch objects to stock bytes; return verified bytes.
+
+    ``patches`` is a single patch object or a sequence; they are applied in the
+    order given (use :func:`bmpcc_pipeline.patches.build_selected` to apply
+    them in registry order).  The stock SHA-256 is checked once, all patches
+    are applied to the same :class:`FirmwareImage`, and the container is
+    rebuilt and verified once at the end.
+
+    ``params`` (and, for backward compatibility, extra keyword arguments) are
+    parameter values by id, e.g. ``{"year_base": 2024}``; each patch only
+    receives the parameters it declares, with defaults filled in.
+
+    With ``dry_run=True`` everything except the rebuild is done (stock check,
+    ``expect()`` checks, overlap check) and ``None`` is returned.
+    """
     if hashlib.sha256(data).hexdigest() != STOCK_SHA256:
         raise ValueError(
             "This is not the known stock Blackmagic Camera Setup 2.8.1 "
             "data-bd73.bin.\n\nExpected SHA-256:\n  " + STOCK_SHA256
         )
+    if not isinstance(patches, (list, tuple)):
+        patches = [patches]
+    values = dict(params or {})
+    values.update(kwargs)
     img = FirmwareImage(data)
-    patch.apply(img, **kwargs)
+    for patch in patches:
+        img.owner = patch.key
+        patch.apply(img, **patch.resolve_params(values))
+    img.owner = None
+    if dry_run:
+        return None
     out = img.rebuild()
     v = verify(out)
     if not (v["digest_ok"] and v["sections_ok"]):
