@@ -16,7 +16,7 @@ produces the same bytes. Two patches that try to write the same bytes are refuse
 | `fix-time-adjust` | P1 | Hours/minutes adjust down with a borrow | Verified 2026-11-07 |
 | `rtc-year-base` | P2 | RTC year base N (default 2024) | N=2024, 2020, 2026 verified; N later than this year fails cleanly |
 | `dng-native-res` | P3 | DNG crop 1952×1112 (experimental) | Verified 2026-11-08 |
-| `sd-highspeed-fix` | SD | Newer SDXC cards are recognized | **Not tested on this camera**; stacking with P1–P3 untested |
+| `sd-highspeed-fix` | SD | Newer SDXC cards are recognized | Verified 2026-12-14/15, alone and stacked with P1–P3 (RAW only, 30 fps; ProRes not tested) |
 
 `python -m bmpcc_pipeline.cli info <key>` prints the same limits and status, and
 `--lang zh` prints them in Traditional Chinese.
@@ -103,9 +103,19 @@ never sets up). Three words in the BlamOS blob change (offsets `0xDEE4`, `0xE980
 the FPGA image is untouched.
 
 Built on its own, the output is byte-identical to the image Kranski publishes (checked by
-SHA-256). The changed locations do not overlap those of P1–P3, so the patches stack, but **the
-combined behaviour has not been tested on a camera**, and neither has the patch on this
-camera at all; the build prints a warning. It cannot make a slow card fast: RAW needs roughly
+SHA-256). The changed locations do not overlap those of P1–P3, so the patches stack.
+
+Hardware check (2026-12-14/15, one camera body), alone and stacked with P1, P2 and P3: a
+SanDisk Extreme 128GB and a SanDisk Extreme PRO 64GB (both microSD in adapters; CrystalDiskMark
+SEQ1M Q1T1 write 89 and 88 MB/s) were not recognized on the stock image, and afterwards
+recorded 30 fps CinemaDNG RAW with no missing frames: about 30 seconds on each card, and one
+9 min 32 s take (17,164 frames, about 58 MB/s) on the Extreme 128GB. A Kingston Canvas Select Plus
+that already worked did not regress (same data rate before and after). Cards were swapped
+without rebooting, the DNGs played in DaVinci Resolve, and the time sync (P2), minute borrow (P1)
+and 1952×1112 size (P3) still behaved as before. **Not tested: ProRes, other cards, other camera
+bodies, takes longer than about ten minutes.**
+
+It cannot make a slow card fast: RAW needs roughly
 60 MB/s sustained write (23.98–25p) or 75 MB/s (30p), and the speed printed on a card is usually
 its read speed.
 
@@ -114,7 +124,7 @@ its read speed.
 * `version-bump` with a version other than 2.1 together with `rtc-year-base`: warning. The original
   Camera Setup then decides an update is needed and no longer syncs the time, while P2 needs
   that sync after flashing.
-* `sd-highspeed-fix` together with P1, P2 or P3: warning until the combination has been tested.
+* `sd-highspeed-fix` together with P1, P2 or P3: no warning; the combination was checked on hardware (see the SD section).
 
 ## Verifying a build
 
@@ -129,6 +139,7 @@ flashed and tested on the author's camera:
 | P1 + P3 | `a62c8c74b958501df2d6061ad5e6f749ccb3c17766ba4e30f783438c3a62ce64` |
 | P1 + P2 + P3 | `5b93d59b567a4fd35105ee4bfbe711cff9774e529a6963ff619dc59c3a33ee64` |
 | SD only | `41c3610ecd5d4cf60c5b28d2cd8a7ddcd7ae11734f8cbebb96eed434313e9206` |
+| P1 + P2 + P3 + SD | `9f5f8d62f368a6ea8ef6092dc9963f3b1d925900288eec246f17f499684351e8` |
 
 A matching hash proves the build is the same as the tested image, not that a patch is correct on
 your hardware. Flash with a spare body in reach and read [SAFETY.md](SAFETY.md).

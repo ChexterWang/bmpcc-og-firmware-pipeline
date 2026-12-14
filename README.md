@@ -24,7 +24,7 @@ re-flashed.
 | `fix-time-adjust` (P1) — hour/minute adjust no longer jumps | **Working** (hardware-verified) |
 | `rtc-year-base` (P2) — RTC year base N, default 2024 | **Working** (N=2020/2024/2026 hardware-verified; needs a time re-sync after flashing) |
 | `dng-native-res` (P3) — DNG crop 1952×1112 | **Working**, marked experimental (hardware-verified) |
-| `sd-highspeed-fix` (SD) — newer SDXC cards | **Not yet tested on this camera**; reproduces Kranski's HSFIX byte for byte. See [docs/CLOCK_DNG_SD_PATCHES.md](docs/CLOCK_DNG_SD_PATCHES.md) |
+| `sd-highspeed-fix` (SD) — newer SDXC cards | **Working** (hardware-verified alone and stacked with P1–P3, RAW only; ProRes not tested); reproduces Kranski's HSFIX byte for byte. See [docs/CLOCK_DNG_SD_PATCHES.md](docs/CLOCK_DNG_SD_PATCHES.md) |
 | 1080p60 descriptor | **Experimental** — appears in the menu and records ProRes, but the OG's FPGA video pipeline has no 60p timing, so the image is broken (purple bars / alternating exposure). |
 | Global shutter | **Not working.** The sensor supports it, but the OG firmware/FPGA does not expose the required readout mode. |
 | SD-card compatibility | **Diagnosis only.** Novel cards fail inside the FPGA SD-host init; not fixable from BlamOS. |

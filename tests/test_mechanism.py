@@ -196,9 +196,14 @@ class Combinations(unittest.TestCase):
         self.assertIn("combo-version-resync", self.codes(keys, {"version": "2.2"}))
         self.assertNotIn("combo-version-resync", self.codes(keys, {"version": "2.1"}))
 
-    def test_sd_with_other_patches_warns_until_tested(self):
-        self.assertIn("combo-sd-untested",
-                      self.codes(["fix-time-adjust", "sd-highspeed-fix"]))
+    def test_sd_fix_no_longer_warns_since_it_was_tested_on_hardware(self):
+        for keys in (["sd-highspeed-fix"],
+                     ["fix-time-adjust", "sd-highspeed-fix"],
+                     ["fix-time-adjust", "rtc-year-base", "dng-native-res",
+                      "sd-highspeed-fix"]):
+            codes = self.codes(keys)
+            self.assertNotIn("combo-sd-untested", codes)
+            self.assertNotIn("sd-untested", codes)
 
     def test_dng_native_res_is_experimental(self):
         self.assertTrue(PATCHES["dng-native-res"].experimental)
@@ -225,6 +230,9 @@ class GoldenHashes(unittest.TestCase):
         # Kranski's bd73_281_HSFIX.bin (stock + 3 words)
         "sd": (["sd-highspeed-fix"],
                "41c3610ecd5d4cf60c5b28d2cd8a7ddcd7ae11734f8cbebb96eed434313e9206"),
+        # flashed and tested on the camera 2026-12-15 (all four patches)
+        "p1p2p3sd": (DAILY + ["sd-highspeed-fix"],
+                     "9f5f8d62f368a6ea8ef6092dc9963f3b1d925900288eec246f17f499684351e8"),
     }
     YEAR_BASE_PREFIX = {2020: "5e4a72c8732579e6", 2026: "4554c095fef52662"}
 

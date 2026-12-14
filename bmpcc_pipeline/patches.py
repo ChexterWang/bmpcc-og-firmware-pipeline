@@ -619,12 +619,16 @@ class SdHighspeedFix(Patch):
         "write (23.98-25p) or 75 MB/s (30p); a 45 MB/s card drops frames.",
         "The speed printed on a card is usually its read speed; measure write "
         "speed with CrystalDiskMark (SEQ1M Q1T1, 8 GiB).",
-        "Combined with P1, P2, P3: the changed locations do not overlap "
-        "(offline comparison), but the combined behavior has not been tested "
-        "on hardware.",
+        "Checked on one camera body with three cards, 30 fps RAW of about 30 "
+        "seconds each plus one 9 min 32 s take; ProRes was not tested.",
     )
     verified = ("Tested by the source author on cards such as SanDisk Extreme "
-                "64GB and Lexar SILVER PRO 128GB; not tested on this camera yet.")
+                "64GB and Lexar SILVER PRO 128GB. Hardware-verified on this "
+                "camera on 2026-12-14/15, alone and stacked with P1, P2 and P3: "
+                "SanDisk Extreme 128GB and Extreme PRO 64GB (microSD in "
+                "adapters) were not recognized on stock and recorded 30 fps "
+                "RAW without dropped frames afterwards; a Kingston Canvas "
+                "Select Plus that already worked did not regress.")
     writes = "3 words (blob offsets 0xDEE4, 0xE980, 0xEA94)."
     credits = ("Kranski/bmpcc-og-community-firmware (HSFIX)",)
     zh = {
@@ -637,8 +641,11 @@ class SdHighspeedFix(Patch):
                    "不能讓慢卡變快：RAW 約需持續寫入 60 MB/s（23.98–25p）或 75 MB/s（30p），"
                    "45 MB/s 的卡會掉幀。",
                    "卡上標示的速度通常是讀取速度；寫入速度要用 CrystalDiskMark（SEQ1M Q1T1、8 GiB）量。",
-                   "與 P1、P2、P3 疊加：離線比對改動位置不重疊，但疊加後的實機行為沒測過。"),
-        "verified": "來源作者在 SanDisk Extreme 64GB、Lexar SILVER PRO 128GB 等卡上實測通過；本機尚未實測。",
+                   "在一台機身、三張卡上檢查過：各約 30 秒的 30 fps RAW，加一段 9 分 32 秒；ProRes 沒測。"),
+        "verified": "來源作者在 SanDisk Extreme 64GB、Lexar SILVER PRO 128GB 等卡上實測通過。"
+                    "本機於 2026-12-14／15 實機驗證，單獨與疊加 P1、P2、P3 都測過：SanDisk Extreme 128GB "
+                    "與 Extreme PRO 64GB（microSD 加轉接卡）在 stock 上認不到，刷入後錄 30 fps RAW 無掉幀；"
+                    "原本就能用的 Kingston Canvas Select Plus 沒有退步。",
         "writes": "3 個 word（blob 偏移 0xDEE4、0xE980、0xEA94）。",
         "credits": ("Kranski/bmpcc-og-community-firmware（HSFIX）",),
     }
@@ -701,26 +708,7 @@ def _rule_version_with_rtc(keys, params):
         "版本號不是 2.1：原版 Camera Setup 會判定需要更新，之後無法用它同步時間。")]
 
 
-def _rule_sd_untested(keys, params):
-    """Until the SD fix has been tested on the camera, say so (and drop this
-    rule once it has: see plan-v2 D17)."""
-    if "sd-highspeed-fix" not in keys:
-        return []
-    if keys & {"fix-time-adjust", "rtc-year-base", "dng-native-res"}:
-        return [Issue(
-            "warn", "sd-highspeed-fix", "combo-sd-untested",
-            "sd-highspeed-fix combined with other patches has not been tested "
-            "on hardware (the changed locations do not overlap, per offline "
-            "comparison).",
-            "sd-highspeed-fix 與其他 patch 疊加的實機行為尚未測（離線比對位置不重疊）。")]
-    return [Issue(
-        "info", "sd-highspeed-fix", "sd-untested",
-        "sd-highspeed-fix has not been tested on this camera; RAW needs a card "
-        "with at least 60 MB/s sustained write.",
-        "sd-highspeed-fix 本機尚未實測；RAW 需要持續寫入 60 MB/s 以上的卡。")]
-
-
-RULES = [_rule_version_with_rtc, _rule_sd_untested]
+RULES = [_rule_version_with_rtc]
 
 
 def check(keys, params=None, today=None):
