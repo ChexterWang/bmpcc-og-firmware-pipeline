@@ -41,6 +41,9 @@ def find_camerasetup(preferred_dir=None):
     return next((c for c in cands if os.path.isfile(c)), "")
 
 
+DEFAULT_PATCHES = ("fix-time-adjust", "rtc-year-base", "dng-native-res")
+
+
 def _names(keys):
     return ", ".join(get_patch(k).tr("name", gui_text.LANG) for k in keys)
 
@@ -62,7 +65,9 @@ class App(tk.Tk):
 
         self._build_ui()
         self.apply_lang()
-        self.field.refresh(structural=False)
+        for key in DEFAULT_PATCHES:  # the daily combination; untick what you do not want
+            self.field.sel.set_selected(key, True)
+        self.field.refresh(structural=True)
         self.after(100, self._poll)
 
     # ------------------------------------------------------------------ UI
