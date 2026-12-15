@@ -220,7 +220,7 @@ class VersionBump(Patch):
     name = "Version bump (safe test)"
     summary = "Changes only the version string; for testing the flow"
     description = (
-        "Changes the BlamOS version string (e.g. 2.1 -> 2.2) with no code "
+        "Changes the BlamOS version string (e.g. 2.1 to 2.2) with no code "
         "changes. Use this to prove the patch/flash pipeline works."
     )
     category = "test"
@@ -232,6 +232,7 @@ class VersionBump(Patch):
     )
     verified = "Marked by upstream as a safe pipeline test."
     writes = "Replaces the version string 2.1 with the chosen value (1 place in BlamOS)."
+    credits = ("mburlesstar-stack/bmpcc-og-firmware-pipeline (the original version-bump example)",)
     params = (
         Param("version", "--version", str, "2.2", "New version", "新版本號",
               "Exactly 3 characters", "剛好 3 個字元", validate=_check_version),
@@ -245,6 +246,7 @@ class VersionBump(Patch):
                    "版本號不是 2.1 時，原版 Camera Setup 會判定需要更新，之後不再同步時間。"),
         "verified": "上游標示為安全的流程測試。",
         "writes": "版本字串 2.1 改成指定值（BlamOS 內 1 處）。",
+        "credits": ("mburlesstar-stack/bmpcc-og-firmware-pipeline（原始的版本號修改範例）",),
     }
 
     def apply(self, image, version="2.2", **kwargs):
@@ -256,7 +258,7 @@ class VersionBump(Patch):
 class Enable60p(Patch):
     key = "enable-60p"
     code = ""
-    name = "Enable 1080p60 (experimental)"
+    name = "Enable 1080p60"
     summary = "Adds a 1080p60 mode (preview and recording are broken)"
     description = (
         "Adds 1080p60 by replacing the 2Kp30 mode descriptor. The menu and "
@@ -277,8 +279,9 @@ class Enable60p(Patch):
                 "preview and recording are broken.")
     writes = ("Replaces the 2Kp30 mode descriptor (index 9) and writes the name "
               "slot at VA 0x48866228.")
+    credits = ("mburlesstar-stack/bmpcc-og-firmware-pipeline (the original 1080p60 descriptor)",)
     zh = {
-        "name": "啟用 1080p60（實驗）",
+        "name": "啟用 1080p60",
         "summary": "加入 1080p60 模式（預覽與錄影損壞）",
         "description": "用 1080p60 取代 2Kp30 的模式描述。選單與 ProRes 錄影會接受它，"
                        "但在原版相機上預覽與錄影都是壞的（紫色條、交替曝光），因為 FPGA "
@@ -288,6 +291,7 @@ class Enable60p(Patch):
                    "寫入 VA 0x48866228 的名稱槽，這段屬於一個兩層表的一部分，是否安全的結論未驗證。"),
         "verified": "上游標示：選單與 ProRes 錄影接受，但預覽與錄影損壞。",
         "writes": "取代 2Kp30 模式描述（index 9），並寫入名稱槽 VA 0x48866228。",
+        "credits": ("mburlesstar-stack/bmpcc-og-firmware-pipeline（原始的 1080p60 模式描述）",),
     }
 
     def apply(self, image, **kwargs):
@@ -361,35 +365,34 @@ class FixTimeAdjust(Patch):
     key = "fix-time-adjust"
     code = "P1"
     name = "Fix time adjust"
-    summary = "Fixes hour/minute jumping to a wrong value when adjusted down"
+    summary = "Fixes hour/minute jumping to a wrong value when lowered below 0"
     description = (
-        "Fixes time setting: when hours or minutes are adjusted down from 00, "
-        "a u8 underflow jumps to a wrong value (minutes jump to 15). Two small "
-        "functions are rewritten so that adjusting down borrows correctly, "
-        "e.g. 10:00 down becomes 09:59."
+        "Fixes time setting: lowering the hour or minute below 0 jumps to a "
+        "wrong value (minutes jump to 15). Two small functions are rewritten "
+        "so that lowering borrows correctly, e.g. 10:00 lowered becomes 09:59."
     )
     category = "fix"
     status = "verified"
     limits = (
         "Stock 2.1 (BlamOS) images only; the original instructions are checked "
         "word by word before patching, and the build is refused on any mismatch.",
-        "Month wrap-around is not handled: January stays at January when "
-        "adjusted down, and December wraps to January of the same year "
-        "(original behavior).",
-        "Borrow semantics are confirmed: 10:00 down gives 09:59.",
+        "Month wrap-around is not handled (original behavior): lowering "
+        "January stays at January, and raising December gives January of the "
+        "same year.",
     )
-    verified = ("Hardware-verified 2026-11-07: hours and minutes adjust down "
-                "correctly, and the times in recording file names are correct.")
+    verified = ("Hardware-verified: lowering hours and minutes below 0 borrows "
+                "correctly (10:00 lowered gives 09:59), and the times in "
+                "recording file names are correct.")
     writes = "Rewrites 2 small functions (VA 0x488183D8-0x4881841F, 72 bytes)."
     zh = {
         "name": "修正時間調整",
-        "summary": "修正時、分往下調會跳到 15 的 bug",
-        "description": "修正時間設定：時、分從 00 往下調時，因為 u8 溢位會跳到錯誤的值"
-                       "（分鐘會跳到 15）。改寫兩個小函式，往下調改成借位，例如 10:00 往下變 09:59。",
+        "summary": "修正時、分往下調到 0 以下會跳到錯誤值的 bug",
+        "description": "修正時間設定：時、分往下調到 0 以下時會跳到錯誤的值（分鐘會跳到 15）。"
+                       "改寫兩個小函式，往下調改成借位，例如 10:00 往下變 09:59。",
         "limits": ("只支援 stock 2.1（BlamOS）映像；套用前逐字核對原始指令，不符就拒絕。",
-                   "月份循環不處理：1 月往下停在 1 月、12 月往上變成同年 1 月，維持原行為。",
-                   "借位語意已確認：10:00 往下得 09:59。"),
-        "verified": "2026-11-07 實機驗證：時、分往下調正常，錄影檔名的時間正常。",
+                   "月份循環不處理，維持原行為：1 月往下停在 1 月、12 月往上變成同年 1 月。"),
+        "verified": "已實機驗證：時、分往下調到 0 以下會正確借位（10:00 往下得 09:59），"
+                    "錄影檔名的時間正常。",
         "writes": "改寫 2 個小函式（VA 0x488183D8-0x4881841F，72 bytes）。",
     }
 
@@ -482,17 +485,17 @@ class RtcYearBase(Patch):
     category = "preference"
     status = "verified"
     limits = (
-        "After flashing, the value stored in the RTC is read shifted; you must "
-        "re-sync the time with the original Camera Setup from Program Files.",
-        "A copy of the updater patched with camsetup-patch never syncs the "
-        "time; use it only for flashing.",
-        "N cannot be later than this year (today would not be writable to the "
-        "RTC; the camera ignores syncing and the menu cannot go below N), "
-        "earlier than this year minus 99, or later than 2099.",
+        "After flashing, the value stored in the RTC is read shifted, so you "
+        "must re-sync the time with the original Camera Setup from Program "
+        "Files. A CameraSetup.exe patched by this tool never syncs the time; "
+        "use it only for flashing.",
+        "N must be between this year minus 99 and this year, and no later "
+        "than 2099. A later N does not work: today's date cannot be written to "
+        "the RTC, syncing is ignored and the menu cannot go below N.",
         "N of 2000 or later is recommended: file timestamps before 2000 take a "
         "different code path. N = 2000 changes nothing (same as stock).",
         "N does not need to be a multiple of 4: the leap-year logic works on "
-        "the absolute year, independent of the base (tested 2026-12-14).",
+        "the absolute year, independent of the base (tested).",
     )
     side_effects = (
         SideEffect(
@@ -502,9 +505,9 @@ class RtcYearBase(Patch):
             "刷入後須用原版 Camera Setup 重新同步時間（先開程式再插相機）。"),
     )
     verified = (
-        "Hardware-verified for N=2024 (2026-11-08) and N=2020, N=2026 "
-        "(2026-12-14); the N=2028 negative test (N later than this year) "
-        "failed cleanly: syncing had no effect and the menu year floor was N. "
+        "Hardware-verified for N={2020, 2024, 2026}; the N=2028 negative test "
+        "(N later than this year) failed cleanly: syncing had no effect and "
+        "the menu year floor was N. "
         "Other N within the window are inferred from the code structure, not "
         "tested; N below 2000 is untested."
     )
@@ -520,13 +523,13 @@ class RtcYearBase(Patch):
         "summary": "時鐘重設後的預設年份改成 N（預設 2024）",
         "description": "把 RTC 的年份基準從 2000 改成 N。時鐘失效或電池耗盡後，相機會重設成 "
                        "N-01-01 08:00，而不是 2000-01-01；選單的年份可調範圍變成 N 到 2099。",
-        "limits": ("刷入後 RTC 內的值會被平移解讀，必須用 Program Files 的原版 Camera Setup 重新同步時間。",
-                   "用 camsetup-patch 過的副本 exe 永遠不會同步時間，只能拿來刷機。",
-                   "N 不能大於今年（今年的日期寫不進 RTC，同步無效，選單也調不到 N 以下）；"
-                   "也不能小於今年減 99，不能大於 2099。",
+        "limits": ("刷入後 RTC 內的值會被平移解讀，必須用 Program Files 的原版 Camera Setup 重新同步時間。"
+                   "本工具修改過的 CameraSetup.exe 永遠不會同步時間，只能拿來刷機。",
+                   "N 必須介於今年減 99 與今年之間，且不大於 2099。N 大於今年無效：今年的日期寫不進 RTC，"
+                   "同步被忽略，選單也調不到 N 以下。",
                    "建議 N 不小於 2000：早於 2000 年的檔案時間戳走不同路徑。N=2000 等於沒改，與 stock 相同。",
-                   "N 不必是 4 的倍數：閏年判斷作用於絕對年份，與基準無關（2026-12-14 實測）。"),
-        "verified": "N=2024（2026-11-08）、N=2020 與 N=2026（2026-12-14）已實機驗證；N=2028 負面測試"
+                   "N 不必是 4 的倍數：閏年判斷作用於絕對年份，與基準無關（已實測）。"),
+        "verified": "N={2020, 2024, 2026} 已實機驗證；N=2028 負面測試"
                     "（N 大於今年）乾淨失敗：同步無效、選單年份下界等於 N；窗口內其他 N 為結構推論，"
                     "未實測；N 小於 2000 未測。",
         "writes": "4 個指令立即值（VA 0x487A793C、0x487A7AA4、0x4881817C、0x488181C4）。",
@@ -570,7 +573,7 @@ class DngNativeRes(Patch):
         "Checked only with exiftool and DaVinci Resolve; other editing software "
         "is untested.",
     )
-    verified = ("Hardware-verified 2026-11-08: exiftool reads 1952x1112 / (0,0); "
+    verified = ("Hardware-verified: exiftool reads 1952x1112 / (0,0); "
                 "Resolve shows the resolution and edges correctly; in-camera "
                 "playback of 2K RAW is normal.")
     writes = ("The DefaultCropOrigin/DefaultCropSize fields of the five 2K "
@@ -586,7 +589,7 @@ class DngNativeRes(Patch):
                    "改的是檔頭宣告，不是感光元件的擷取模式。",
                    "多出來的邊緣像素怎麼處理由後製軟體決定；Resolve 顯示 1952×1112、邊緣正常（已實測）。",
                    "只用 exiftool 與 DaVinci Resolve 檢查過；其他剪輯軟體沒測。"),
-        "verified": "2026-11-08 實機驗證：exiftool 讀到 1952×1112 / (0,0)，Resolve 解析度與邊緣正常，"
+        "verified": "已實機驗證：exiftool 讀到 1952×1112 / (0,0)，Resolve 解析度與邊緣正常，"
                     "相機回放 2K RAW 正常。",
         "writes": "五個 2K（CinemaDNG）模式描述（模式 5 到 9）裡的 DefaultCropOrigin 與 DefaultCropSize 欄位。",
         "credits": ("概念來自 Eloren1/bmpcc-og-full-res（exiftool 批次腳本）",),
@@ -635,7 +638,8 @@ class SdHighspeedFix(Patch):
     )
     verified = ("Tested by the source author on cards such as SanDisk Extreme "
                 "64GB and Lexar SILVER PRO 128GB. Hardware-verified on this "
-                "camera on 2026-12-14/15, alone and stacked with P1, P2 and P3: "
+                "camera, alone and combined with Fix time adjust, RTC year base "
+                "and DNG native resolution: "
                 "SanDisk Extreme 128GB and Extreme PRO 64GB (microSD in "
                 "adapters) were not recognized on stock and recorded 30 fps "
                 "RAW without dropped frames afterwards; a Kingston Canvas "
@@ -654,7 +658,7 @@ class SdHighspeedFix(Patch):
                    "卡上標示的速度通常是讀取速度；寫入速度要用 CrystalDiskMark（SEQ1M Q1T1、8 GiB）量。",
                    "在一台機身、三張卡上檢查過：各約 30 秒的 30 fps RAW，加一段 9 分 32 秒；ProRes 沒測。"),
         "verified": "來源作者在 SanDisk Extreme 64GB、Lexar SILVER PRO 128GB 等卡上實測通過。"
-                    "本機於 2026-12-14／15 實機驗證，單獨與疊加 P1、P2、P3 都測過：SanDisk Extreme 128GB "
+                    "本機已實機驗證，單獨與搭配「修正時間調整」「RTC 年份基準」「DNG 原生解析度」都測過：SanDisk Extreme 128GB "
                     "與 Extreme PRO 64GB（microSD 加轉接卡）在 stock 上認不到，刷入後錄 30 fps RAW 無掉幀；"
                     "原本就能用的 Kingston Canvas Select Plus 沒有退步。",
         "writes": "3 個 word（blob 偏移 0xDEE4、0xE980、0xEA94）。",

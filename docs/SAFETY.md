@@ -14,7 +14,8 @@
 2. Optionally, `CameraSetup.exe` (one instruction) so it will re-flash a
    same-version image.
 
-Neither is irreversible: **Restore** buttons copy the backups back.
+Neither is irreversible: **Flash stock firmware** puts the stock image back and
+launches the updater, and **Restore CameraSetup.exe** copies its backup back.
 
 ## Flashing
 
@@ -27,8 +28,9 @@ Neither is irreversible: **Restore** buttons copy the backups back.
 
 ## Recovery ladder
 
-1. **Restore stock** with the updater (`Restore stock data-bd73.bin` →
-   `Stage & launch`).
+1. **Flash the stock firmware** with the updater (`Flash stock firmware`; it
+   needs no build or Stage first, and uses the stock image from step 1 or the
+   `data-bd73.stock.bin` backup).
 2. If USB is unresponsive, try a different cable/port and the official installer
    from a clean machine.
 3. **SPI NOR recovery:** the flash chip can be read/written with a CH341A-class

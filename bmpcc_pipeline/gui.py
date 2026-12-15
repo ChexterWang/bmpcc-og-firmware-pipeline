@@ -41,7 +41,22 @@ def find_camerasetup(preferred_dir=None):
     return next((c for c in cands if os.path.isfile(c)), "")
 
 
-DEFAULT_PATCHES = ("fix-time-adjust", "rtc-year-base", "dng-native-res")
+def find_stock_source(folder, chosen=""):
+    """The stock firmware to flash back: the backup next to CameraSetup.exe, else
+    the image chosen in step 1.  Only a file whose SHA-256 is the known stock
+    image counts; returns its path, or "" when there is none."""
+    for path in (os.path.join(folder, "data-bd73.stock.bin"), chosen):
+        if path and os.path.isfile(path):
+            try:
+                with open(path, "rb") as f:
+                    if inspect(f.read())["stock"]:
+                        return os.path.abspath(path)
+            except OSError:
+                pass
+    return ""
+
+
+DEFAULT_PATCHES =("fix-time-adjust", "rtc-year-base", "dng-native-res")
 
 
 def _names(keys):
@@ -149,7 +164,7 @@ class App(tk.Tk):
         row = ttk.Frame(lf)
         row.pack(fill="x", padx=8, pady=8)
         self._reg(ttk.Button(row, command=self._stage), "stage_launch").pack(side="left")
-        self._reg(ttk.Button(row, command=self._restore_fw), "restore_stock").pack(
+        self._reg(ttk.Button(row, command=self._flash_stock), "flash_stock").pack(
             side="left", padx=8)
         self._reg(ttk.Button(row, command=self._restore_cs), "restore_exe").pack(side="left")
 
@@ -380,26 +395,40 @@ class App(tk.Tk):
             self._set_status(t("status_launched"))
         self._worker(work)
 
-    def _restore_fw(self):
+    def _flash_stock(self):
+        """Put the stock firmware back and launch the updater (no build or Stage first)."""
         cs = self.cs_var.get().strip()
         if not os.path.isfile(cs):
             messagebox.showerror(t("err_missing_updater_title"), t("err_need_updater"))
             return
         d = os.path.dirname(os.path.abspath(cs))
-        target = os.path.join(d, "data-bd73.bin")
-        backup = os.path.join(d, "data-bd73.stock.bin")
-        if not os.path.exists(backup):
-            messagebox.showerror(t("err_no_backup_title"), t("err_no_backup", backup=backup))
+        if not _is_writable_dir(d):
+            messagebox.showerror(t("err_not_writable_title"),
+                                 t("err_not_writable", folder=d))
             return
-        if not messagebox.askyesno(t("dlg_restore_fw_title"),
-                                   t("dlg_restore_fw_body", backup=backup, target=target)):
+        source = find_stock_source(d, self.stock_var.get().strip())
+        if not source:
+            messagebox.showerror(t("err_no_stock_title"), t("err_no_stock"))
             return
-        self._set_status(t("status_restoring"))
+        if not messagebox.askyesno(t("dlg_stock_title"), t("dlg_stock_body", source=source)):
+            return
+        self._set_status(t("status_staging"))
+        self._log(f"Flashing stock firmware from {source}")
+        force = self.force_var.get()  # read here: Tk variables belong to the main thread
 
         def work():
-            shutil.copy2(backup, target)
-            self._log(f"  restored {target}")
-            self._set_status(t("status_fw_restored"))
+            target = os.path.join(d, "data-bd73.bin")
+            if not (os.path.exists(target) and os.path.samefile(source, target)):
+                shutil.copy2(source, target)
+            self._log(f"  staged {target}")
+            if force:
+                res = CameraSetup.patch(cs)
+                self._log(f"  CameraSetup force patch: {res}")
+            subprocess.Popen([cs], cwd=d)
+            self._log("  launched CameraSetup.exe")
+            self._log("  Note: the updater may say 'failed' even when it worked; "
+                      "verify by the camera's version/behaviour.")
+            self._set_status(t("status_launched"))
         self._worker(work)
 
     def _restore_cs(self):

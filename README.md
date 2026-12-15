@@ -85,8 +85,9 @@ python main.py
    * press **Stage & launch updater**.
 
 The tool backs up the current `data-bd73.bin` as `data-bd73.stock.bin` and
-`CameraSetup.exe` as `CameraSetup.exe.stock.exe`. Use the **Restore** buttons to
-undo.
+`CameraSetup.exe` as `CameraSetup.exe.stock.exe`. To go back, press **Flash
+stock firmware** (it needs no build or Stage first) and, afterwards if you want
+the original updater, **Restore CameraSetup.exe**.
 
 > The updater may report **“Updating the camera software failed”** even when the
 > flash actually succeeded (it can mis-handle a forced same-version update).

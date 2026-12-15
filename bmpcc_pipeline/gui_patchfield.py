@@ -254,7 +254,7 @@ class PatchField(ttk.Frame):
             heading("h_options")
             for q in d["params"]:
                 put(q["label"][lang], "h")
-                put(" — " + q["hint"][lang] + "\n")
+                put(": " + q["hint"][lang] + "\n")
                 put(f"{t('opt_default')}: ", "dim")
                 put(str(q["default"]), "mono")
                 put(f"   {t('opt_flag')}: ", "dim")

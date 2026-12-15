@@ -20,7 +20,7 @@ TEXT = {
         "zh": "為初代 Pocket Cinema Camera（PID bd73）修改並刷入 BlamOS。"},
     "disclaimer": {
         "en": "Experimental homebrew tool. Modified firmware can brick the camera. "
-              "Use a spare body and keep the stock image + backups. Not affiliated "
+              "Use a spare camera and keep the stock image and backups. Not affiliated "
               "with Blackmagic Design.",
         "zh": "實驗性的自製工具。修改過的韌體可能讓相機變磚。請使用備用機身，並保留原廠映像與備份。"
               "與 Blackmagic Design 無關。"},
@@ -42,12 +42,15 @@ TEXT = {
     "customize": {"en": "Customize", "zh": "自訂"},
     "is_default": {"en": "(default)", "zh": "（預設）"},
     "apply_order": {"en": "Will apply in this order:", "zh": "將依序套用："},
-    "none_selected": {"en": "No patch selected.", "zh": "尚未勾選 patch。"},
+    "none_selected": {
+        "en": "No patch selected. To return the camera to the stock firmware, press "
+              "\"Flash stock firmware\" in step 5.",
+        "zh": "尚未勾選 patch。要讓相機回到原廠韌體，請按第 5 步的「刷回原廠韌體」。"},
     "cli_label": {"en": "Equivalent CLI:", "zh": "對應的 CLI："},
     # detail pane headings
     "h_limits": {"en": "Limitations", "zh": "限制"},
     "h_after": {"en": "After applying", "zh": "套用後要做的事"},
-    "h_options": {"en": "Option", "zh": "選項"},
+    "h_options": {"en": "Options", "zh": "選項"},
     "h_verified": {"en": "Verification", "zh": "實測狀況"},
     "h_writes": {"en": "What it changes", "zh": "改動範圍"},
     "h_credits": {"en": "Credits", "zh": "來源"},
@@ -60,7 +63,7 @@ TEXT = {
     # badges
     "cat_fix": {"en": "Fix", "zh": "修正"},
     "cat_preference": {"en": "Preference", "zh": "偏好"},
-    "cat_compat": {"en": "Compat", "zh": "相容"},
+    "cat_compat": {"en": "Compatibility", "zh": "相容"},
     "cat_test": {"en": "Test", "zh": "測試"},
     "cat_experimental": {"en": "Experimental", "zh": "實驗"},
     "status_verified": {"en": "Hardware-verified", "zh": "已實機驗證"},
@@ -87,7 +90,7 @@ TEXT = {
         "en": "Allow re-flashing the same version (patches CameraSetup.exe, keeps a .stock.exe backup)",
         "zh": "允許重刷相同版本（會修改 CameraSetup.exe，並保留備份）"},
     "stage_launch": {"en": "Stage & launch updater", "zh": "放入並啟動更新程式"},
-    "restore_stock": {"en": "Restore stock data-bd73.bin", "zh": "還原原廠 data-bd73.bin"},
+    "flash_stock": {"en": "Flash stock firmware", "zh": "刷回原廠韌體"},
     "restore_exe": {"en": "Restore CameraSetup.exe", "zh": "還原 CameraSetup.exe"},
     "sec_log": {"en": "Log", "zh": "記錄"},
 
@@ -95,10 +98,10 @@ TEXT = {
     # shown when an experimental patch is ticked; {names} is a comma-separated list
     "dlg_exp_title": {"en": "Experimental patch", "zh": "Experimental patch"},
     "dlg_exp_body": {
-        "en": "{names} is marked experimental. It was written for a specific use and "
-              "has limits or less testing than the others; read its Limitations and "
-              "Verification on the right before building.\n\nKeep it selected?",
-        "zh": "{names} 標示為 experimental。它是為特定用途寫的，限制較多或測試較少；"
+        "en": "{names} is marked experimental. It is meant for research and has known "
+              "problems or little testing; read its Limitations and Verification on "
+              "the right before building.\n\nKeep it selected?",
+        "zh": "{names} 標示為 experimental。它是為研究用途寫的，有已知問題或測試很少；"
               "建立之前請先看右邊的「限制」與「實測狀況」。\n\n要保留勾選嗎？"},
     # shown before staging when a selected patch needs a clock re-sync after flashing
     "dlg_resync_title": {"en": "Re-sync the camera clock after flashing",
@@ -122,16 +125,16 @@ TEXT = {
     "dlg_flash_title": {"en": "Flash modified firmware?", "zh": "要刷入修改過的韌體嗎？"},
     "dlg_flash_body": {
         "en": "This will:\n"
-              "  • back up the current data-bd73.bin as data-bd73.stock.bin\n"
-              "  • copy the patched image as data-bd73.bin\n"
-              "  • optionally patch CameraSetup.exe so it will re-flash\n"
-              "  • launch the official updater\n\n"
+              "  1. Back up the current data-bd73.bin as data-bd73.stock.bin.\n"
+              "  2. Copy the patched image over data-bd73.bin.\n"
+              "  3. Optionally patch CameraSetup.exe so it will re-flash.\n"
+              "  4. Launch the official updater.\n\n"
               "Use the spare camera. Continue?",
         "zh": "接下來會：\n"
-              "  • 把目前的 data-bd73.bin 備份成 data-bd73.stock.bin\n"
-              "  • 把 patch 映像複製成 data-bd73.bin\n"
-              "  • 視勾選修改 CameraSetup.exe，讓它可以重刷\n"
-              "  • 啟動官方更新程式\n\n"
+              "  1. 把目前的 data-bd73.bin 備份成 data-bd73.stock.bin。\n"
+              "  2. 把 patch 映像複製覆蓋 data-bd73.bin。\n"
+              "  3. 視勾選修改 CameraSetup.exe，讓它可以重刷。\n"
+              "  4. 啟動官方更新程式。\n\n"
               "請使用備用相機。要繼續嗎？"},
     "err_missing_stock_title": {"en": "Missing input", "zh": "缺少輸入"},
     "err_missing_stock": {
@@ -151,8 +154,6 @@ TEXT = {
     "status_failed": {"en": "Failed", "zh": "失敗"},
     "status_staging": {"en": "Staging…", "zh": "放入中…"},
     "status_launched": {"en": "Updater launched", "zh": "已啟動更新程式"},
-    "status_restoring": {"en": "Restoring…", "zh": "還原中…"},
-    "status_fw_restored": {"en": "Stock data-bd73.bin restored", "zh": "已還原原廠 data-bd73.bin"},
     "status_restoring_exe": {"en": "Restoring updater…", "zh": "還原更新程式中…"},
     "status_exe_restored": {"en": "CameraSetup.exe restored", "zh": "已還原 CameraSetup.exe"},
 
@@ -178,11 +179,34 @@ TEXT = {
     "err_refusing_title": {"en": "Refusing", "zh": "拒絕執行"},
     "err_image_failed": {"en": "The patched image failed verification.",
                          "zh": "這個 patch 映像沒有通過驗證。"},
-    "dlg_restore_fw_title": {"en": "Restore stock firmware?", "zh": "要還原原廠韌體嗎？"},
-    "dlg_restore_fw_body": {"en": "Copy\n{backup}\nover\n{target}?",
-                            "zh": "要把\n{backup}\n複製覆蓋到\n{target} 嗎？"},
-    "err_no_backup_title": {"en": "No backup", "zh": "沒有備份"},
-    "err_no_backup": {"en": "No stock backup at\n{backup}", "zh": "找不到原廠備份：\n{backup}"},
+    # "Flash stock firmware" button: no build or Stage step needed
+    "dlg_stock_title": {"en": "Flash stock firmware?", "zh": "要刷回原廠韌體嗎？"},
+    "dlg_stock_body": {
+        "en": "This will:\n"
+              "  1. Copy the stock firmware over data-bd73.bin.\n"
+              "  2. Optionally patch CameraSetup.exe so it will re-flash.\n"
+              "  3. Launch the official updater.\n\n"
+              "Stock firmware source:\n{source}\n\n"
+              "If the camera was running RTC year base, its clock will read wrongly "
+              "afterwards. Re-sync the time with the original Camera Setup (open the "
+              "program first, then plug in the camera).\n\n"
+              "Continue?",
+        "zh": "接下來會：\n"
+              "  1. 把原廠韌體複製覆蓋 data-bd73.bin。\n"
+              "  2. 視勾選修改 CameraSetup.exe，讓它可以重刷。\n"
+              "  3. 啟動官方更新程式。\n\n"
+              "原廠韌體來源：\n{source}\n\n"
+              "如果相機原本用了 RTC 年份基準，刷完後它的時間會讀錯。"
+              "請用原版 Camera Setup 重新同步時間（先開程式再插相機）。\n\n"
+              "要繼續嗎？"},
+    "err_no_stock_title": {"en": "No stock firmware", "zh": "沒有原廠韌體"},
+    "err_no_stock": {
+        "en": "Could not find the stock firmware. Select the stock data-bd73.bin in "
+              "step 1 (it must match the official Camera Setup 2.8.1 image), or flash "
+              "once with this tool so that data-bd73.stock.bin exists next to "
+              "CameraSetup.exe.",
+        "zh": "找不到原廠韌體。請在第 1 步選擇原廠 data-bd73.bin（必須與官方 Camera Setup 2.8.1 的映像相符），"
+              "或先用這個工具刷過一次，讓 CameraSetup.exe 旁邊有 data-bd73.stock.bin。"},
     "dlg_restore_exe_title": {"en": "Restore CameraSetup.exe?", "zh": "要還原 CameraSetup.exe 嗎？"},
     "dlg_restore_exe_body": {"en": "Replace CameraSetup.exe with its stock backup?",
                              "zh": "要用原廠備份取代 CameraSetup.exe 嗎？"},
