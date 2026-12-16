@@ -290,6 +290,9 @@ class App(tk.Tk):
                     self.log.configure(state="disabled")
                 elif kind == "status":
                     self.status.set(val)
+                elif kind in ("info", "error"):  # dialogs must open on the main thread
+                    show = messagebox.showinfo if kind == "info" else messagebox.showerror
+                    self.after(0, lambda s=show, v=val: s(*v))
         except queue.Empty:
             pass
         self.after(100, self._poll)
@@ -301,6 +304,7 @@ class App(tk.Tk):
             except Exception as e:  # noqa: BLE001 - shown in the UI
                 self._log(f"ERROR: {e}")
                 self._set_status(t("status_failed"))
+                self.q.put(("error", (t("dlg_failed_title"), str(e))))
         threading.Thread(target=run, daemon=True).start()
 
     # ------------------------------------------------------------- actions
@@ -339,6 +343,8 @@ class App(tk.Tk):
                 self._log("  note: " + n)
             self._built = {"path": os.path.abspath(out), "resync": resync}
             self._set_status(t("built_ok"))
+            self.q.put(("info", (t("dlg_built_title"),
+                                 t("dlg_built_body", path=os.path.abspath(out)))))
         self._log("  (this can take a few seconds)")
         self._worker(work)
 

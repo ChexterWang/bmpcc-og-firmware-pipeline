@@ -96,6 +96,13 @@ TEXT = {
     "verify": {"en": "Verify image", "zh": "驗證映像"},
     "fix_errors": {"en": "Fix the errors above first.", "zh": "請先修正上面的錯誤。"},
     "built_ok": {"en": "Built and verified", "zh": "已建立並驗證"},
+    "dlg_built_title": {"en": "Image built", "zh": "映像已建立"},
+    "dlg_built_body": {
+        "en": "Image written to:\n{path}\n\nIntegrity check passed.\n\n"
+              "Next: step 5, \"Stage & launch updater\".",
+        "zh": "映像已存到：\n{path}\n\n完整性檢查通過。\n\n"
+              "下一步：第 5 區的「放入並啟動更新程式」。"},
+    "dlg_failed_title": {"en": "Something went wrong", "zh": "發生錯誤"},
 
     # --- section 5: flash (unchanged from the original GUI) ---------------------------
     "sec_flash": {

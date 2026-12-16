@@ -74,8 +74,9 @@ class PatchField(ttk.Frame):
             scrollregion=self.canvas.bbox("all")))
         self.canvas.bind("<Configure>", lambda e: self.canvas.itemconfigure(
             self._win, width=e.width))
-        self.canvas.bind("<MouseWheel>", lambda e: self.canvas.yview_scroll(
-            -1 * (e.delta // 120), "units"))
+        # The wheel event goes to the widget under the pointer (a row, a label), not to
+        # the canvas, so bind it app-wide and decide here whether the pointer is over the list.
+        self.bind_all("<MouseWheel>", self._wheel, add="+")
 
         right = ttk.Frame(split)
         right.pack(side="left", fill="both", expand=True, padx=(8, 0))
@@ -132,11 +133,32 @@ class PatchField(ttk.Frame):
         self.refresh(structural=True)
 
     # -- list -----------------------------------------------------------------
+    def _wheel(self, e):
+        """Scroll the patch list when the pointer is anywhere over it (rows included)."""
+        try:
+            w = self.winfo_containing(e.x_root, e.y_root)
+        except KeyError:  # pointer over a Tk-internal popup window
+            return
+        while w is not None and w is not self.canvas:
+            w = w.master
+        if w is None or self.canvas.yview() == (0.0, 1.0):  # elsewhere, or nothing to scroll
+            return
+        self.canvas.yview_scroll(-1 * (e.delta // 120), "units")
+
     def _rebuild_list(self):
+        # Rebuilding shrinks the content for a moment and Tk snaps the view back to the
+        # top; remember the pixel offset and put it back afterwards.
+        offset = self.canvas.yview()[0] * max(self.inner.winfo_height(), 1)
         for w in self.inner.winfo_children():
             w.destroy()
         self._vars.clear()
         self._entries.clear()
+        self._draw_groups()
+        self.inner.update_idletasks()
+        self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+        self.canvas.yview_moveto(offset / max(self.inner.winfo_height(), 1))
+
+    def _draw_groups(self):
 
         def group(title_key, key_filter):
             tk.Label(self.inner, text=t(title_key), bg="#efeeea", fg="#555555",
