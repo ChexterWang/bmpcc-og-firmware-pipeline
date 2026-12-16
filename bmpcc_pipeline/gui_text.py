@@ -48,8 +48,8 @@ TEXT = {
     "apply_order": {"en": "Will apply in this order:", "zh": "將依序套用："},
     "none_selected": {
         "en": "No patch selected. To return the camera to the stock firmware, press "
-              "\"Flash stock firmware\" in step 5.",
-        "zh": "尚未勾選 patch。要讓相機回到原廠韌體，請按第 5 步的「刷回原廠韌體」。"},
+              "\"Flash stock firmware\" in step 4.",
+        "zh": "尚未勾選 patch。要讓相機回到原廠韌體，請按第 4 步的「刷回原廠韌體」。"},
     "cli_label": {"en": "Equivalent CLI:", "zh": "對應的 CLI："},
     # detail pane headings
     "h_limits": {"en": "Limitations", "zh": "限制"},
@@ -89,9 +89,8 @@ TEXT = {
     "badge_experimental": {"en": "experimental", "zh": "experimental"},
 
     # --- section 3 and 4 ------------------------------------------------------------
-    "sec_output": {"en": "3. Output image", "zh": "3. 輸出映像"},
+    "sec_output": {"en": "3. Output and build", "zh": "3. 輸出與建立"},
     "save_as": {"en": "Save as…", "zh": "另存新檔…"},
-    "sec_build": {"en": "4. Build and verify", "zh": "4. 建立與驗證"},
     "build": {"en": "Build patched image", "zh": "建立 patch 映像"},
     "verify": {"en": "Verify image", "zh": "驗證映像"},
     "fix_errors": {"en": "Fix the errors above first.", "zh": "請先修正上面的錯誤。"},
@@ -99,17 +98,20 @@ TEXT = {
     "dlg_built_title": {"en": "Image built", "zh": "映像已建立"},
     "dlg_built_body": {
         "en": "Image written to:\n{path}\n\nIntegrity check passed.\n\n"
-              "Next: step 5, \"Stage & launch updater\".",
+              "Next: step 4, \"Stage & launch updater\".",
         "zh": "映像已存到：\n{path}\n\n完整性檢查通過。\n\n"
-              "下一步：第 5 區的「放入並啟動更新程式」。"},
+              "下一步：第 4 區的「放入並啟動更新程式」。"},
     "dlg_failed_title": {"en": "Something went wrong", "zh": "發生錯誤"},
 
-    # --- section 5: flash (unchanged from the original GUI) ---------------------------
+    # --- section 4: flash (section 5 before output and build were merged) --------------
     "sec_flash": {
-        "en": "5. Flash with the official updater",
-        "zh": "5. 用官方更新程式刷入"},
+        "en": "4. Flash with the official updater",
+        "zh": "4. 用官方更新程式刷入"},
     "camsetup_label": {"en": "CameraSetup.exe:", "zh": "CameraSetup.exe："},
     "detect": {"en": "Detect", "zh": "自動偵測"},
+    # one short line beside the buttons (ttk.Checkbutton cannot wrap); the long text is its tooltip
+    "allow_same_version_short": {"en": "Allow re-flashing the same version",
+                                 "zh": "允許重刷相同版本"},
     "allow_same_version": {
         "en": "Allow re-flashing the same version (patches CameraSetup.exe, keeps a .stock.exe backup)",
         "zh": "允許重刷相同版本（會修改 CameraSetup.exe，並保留備份）"},
@@ -117,6 +119,8 @@ TEXT = {
     "flash_stock": {"en": "Flash stock firmware", "zh": "刷回原廠韌體"},
     "restore_exe": {"en": "Restore CameraSetup.exe", "zh": "還原 CameraSetup.exe"},
     "sec_log": {"en": "Log", "zh": "記錄"},
+    "log_hint": {"en": "Newest line at the bottom", "zh": "最新的一行在最下面"},
+    "log_clear": {"en": "Clear", "zh": "清除"},
 
     # --- dialogs ------------------------------------------------------------------------
     # shown when an experimental patch is ticked; {names} is a comma-separated list

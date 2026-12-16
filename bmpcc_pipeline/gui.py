@@ -3,6 +3,7 @@
 import hashlib
 import os
 import queue
+import re
 import shutil
 import subprocess
 import sys
@@ -57,6 +58,59 @@ def find_stock_source(folder, chosen=""):
 
 
 DEFAULT_PATCHES =("fix-time-adjust", "rtc-year-base", "dng-native-res")
+
+# Log colours: success green, note amber, error red, section headings blue.
+LOG_TAGS = {
+    "ok": {"foreground": "#1a7f37"},
+    "warn": {"foreground": "#9a6700"},
+    "err": {"foreground": "#cf222e", "font": ("Consolas", 9, "bold")},
+    "head": {"foreground": "#0969da", "font": ("Consolas", 9, "bold")},
+}
+_OK_LINE = re.compile(r"\s*(wrote|staged|launched|restored|backed up)")
+
+
+def log_tag(line):
+    """The colour tag for one log line ('' for a plain line)."""
+    if line.startswith("ERROR"):
+        return "err"
+    if re.match(r"\s*note:", line, re.IGNORECASE):
+        return "warn"
+    if _OK_LINE.match(line) or "digest_ok=True" in line or "digest_ok: True" in line:  # noqa
+        return "ok"
+    if line[:1].isupper():
+        return "head"
+    return ""
+
+
+class _Tooltip:
+    """A small hover hint (``text`` is a callable so it follows the language)."""
+
+    def __init__(self, widget, text):
+        self.widget, self.text, self.tip, self.job = widget, text, None, None
+        widget.bind("<Enter>", self._schedule, add="+")
+        widget.bind("<Leave>", self._hide, add="+")
+        widget.bind("<ButtonPress>", self._hide, add="+")
+
+    def _schedule(self, _e):
+        self._hide()
+        self.job = self.widget.after(500, self._show)
+
+    def _show(self):
+        x = self.widget.winfo_rootx()
+        y = self.widget.winfo_rooty() + self.widget.winfo_height() + 4
+        self.tip = tw = tk.Toplevel(self.widget)
+        tw.wm_overrideredirect(True)
+        tw.wm_geometry(f"+{x}+{y}")
+        tk.Label(tw, text=self.text(), justify="left", background="#ffffe0", relief="solid",
+                 borderwidth=1, font=("Segoe UI", 9), padx=6, pady=3, wraplength=420).pack()
+
+    def _hide(self, _e=None):
+        if self.job:
+            self.widget.after_cancel(self.job)
+            self.job = None
+        if self.tip:
+            self.tip.destroy()
+            self.tip = None
 
 
 def _names(keys, view="detailed"):
@@ -136,18 +190,14 @@ class App(tk.Tk):
         self.viewbar = tk.Frame(wrap)   # "Simple | Detailed", same look as the language links
         self.viewbar.place(relx=1.0, x=-14, y=-3, anchor="ne")
 
-        # 3 output
+        # 3 output and build (one block: path on the first row, buttons on the second)
         lf = self._reg(ttk.LabelFrame(root), "sec_output")
         lf.pack(fill="x", pady=4)
         row = ttk.Frame(lf)
-        row.pack(fill="x", padx=8, pady=8)
+        row.pack(fill="x", padx=8, pady=(8, 0))
         ttk.Entry(row, textvariable=self.out_var).pack(side="left", fill="x", expand=True)
         self._reg(ttk.Button(row, command=self._browse_out), "save_as").pack(
             side="left", padx=(8, 0))
-
-        # 4 build
-        lf = self._reg(ttk.LabelFrame(root), "sec_build")
-        lf.pack(fill="x", pady=4)
         row = ttk.Frame(lf)
         row.pack(fill="x", padx=8, pady=8)
         self.build_btn = self._reg(ttk.Button(row, command=self._build), "build")
@@ -156,7 +206,7 @@ class App(tk.Tk):
         self.why = ttk.Label(row, foreground="#777")
         self.why.pack(side="left", padx=4)
 
-        # 5 flash
+        # 4 flash
         lf = self._reg(ttk.LabelFrame(root), "sec_flash")
         lf.pack(fill="x", pady=4)
         row = ttk.Frame(lf)
@@ -166,24 +216,38 @@ class App(tk.Tk):
         self._reg(ttk.Button(row, command=self._browse_cs), "browse").pack(side="left")
         self._reg(ttk.Button(row, command=self._detect_cs), "detect").pack(
             side="left", padx=(8, 0))
-        self._reg(ttk.Checkbutton(lf, variable=self.force_var),
-                  "allow_same_version").pack(anchor="w", padx=10, pady=(6, 0))
         row = ttk.Frame(lf)
         row.pack(fill="x", padx=8, pady=8)
         self._reg(ttk.Button(row, command=self._stage), "stage_launch").pack(side="left")
         self._reg(ttk.Button(row, command=self._flash_stock), "flash_stock").pack(
             side="left", padx=8)
         self._reg(ttk.Button(row, command=self._restore_cs), "restore_exe").pack(side="left")
+        # the checkbox sits at the right end of the button row; a Checkbutton cannot wrap,
+        # so it carries a short label and the full explanation is its tooltip
+        allow = self._reg(ttk.Checkbutton(row, variable=self.force_var),
+                          "allow_same_version_short")
+        allow.pack(side="right")
+        _Tooltip(allow, lambda: t("allow_same_version"))
 
-        # log
+        # log: a header line (hint and Clear), then the coloured text
         lf = self._reg(ttk.LabelFrame(root), "sec_log")
         lf.pack(fill="both", expand=True, pady=4)
-        self.log = tk.Text(lf, height=8, wrap="word", state="disabled",
-                           font=("Consolas", 9))
-        sb = ttk.Scrollbar(lf, command=self.log.yview)
+        head = ttk.Frame(lf)
+        head.pack(fill="x", padx=8, pady=(4, 0))
+        self._reg(ttk.Label(head, foreground="#666", font=("Segoe UI", 8)), "log_hint").pack(
+            side="left")
+        self._reg(ttk.Button(head, command=self._clear_log, width=8), "log_clear").pack(
+            side="right")
+        body = ttk.Frame(lf)
+        body.pack(fill="both", expand=True)
+        self.log = tk.Text(body, height=8, wrap="word", state="disabled",
+                           font=("Consolas", 9), bg="#fbfbf8", relief="solid", borderwidth=1)
+        for tag, opts in LOG_TAGS.items():
+            self.log.tag_configure(tag, **opts)
+        sb = ttk.Scrollbar(body, command=self.log.yview)
         self.log.configure(yscrollcommand=sb.set)
-        self.log.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=8)
-        sb.pack(side="right", fill="y", padx=(0, 8), pady=8)
+        self.log.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=(4, 8))
+        sb.pack(side="right", fill="y", padx=(0, 8), pady=(4, 8))
 
         ttk.Label(self, textvariable=self.status, anchor="w",
                   relief="sunken").pack(fill="x", side="bottom")
@@ -279,13 +343,18 @@ class App(tk.Tk):
     def _set_status(self, s):
         self.q.put(("status", s))
 
+    def _clear_log(self):
+        self.log.configure(state="normal")
+        self.log.delete("1.0", "end")
+        self.log.configure(state="disabled")
+
     def _poll(self):
         try:
             while True:
                 kind, val = self.q.get_nowait()
                 if kind == "log":
                     self.log.configure(state="normal")
-                    self.log.insert("end", val + "\n")
+                    self.log.insert("end", val + "\n", log_tag(val))
                     self.log.see("end")
                     self.log.configure(state="disabled")
                 elif kind == "status":
