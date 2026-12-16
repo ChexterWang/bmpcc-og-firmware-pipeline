@@ -51,7 +51,8 @@ day. Month wrap-around is unchanged (January stays at January).
 Changes the RTC year base from 2000 to N by rewriting four instruction immediates
 (VA `0x487A793C`, `0x487A7AA4`, `0x4881817C`, `0x488181C4`; the immediates are the year
 itself, 16-bit signed). After the clock fails or the battery runs out the camera resets to
-`N-01-01 08:00`, and the menu year range becomes N to 2099.
+`N-01-01` (the time of day depends on your time zone, for example 08:00 at UTC+8), and
+the menu year range becomes N to 2099.
 
 **After flashing you must re-sync the time with the original Camera Setup** (open the
 program first, then plug in the camera): the value already stored in the RTC is read shifted

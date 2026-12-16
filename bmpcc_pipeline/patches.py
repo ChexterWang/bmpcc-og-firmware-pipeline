@@ -25,6 +25,8 @@ Traditional Chinese version of the same field):
     :class:`SideEffect` entries: things the user must do after flashing.
 ``verified``
     One sentence on what has (and has not) been tested on hardware.
+``notes``
+    Optional side remarks, shown after the verification.
 ``writes``
     Where the patch writes, for humans.
 ``credits``
@@ -110,6 +112,7 @@ class Patch:
     limits = ()
     side_effects = ()
     verified = ""
+    notes = ()
     writes = ""
     credits = ()
     params = ()
@@ -194,6 +197,7 @@ class Patch:
             "side_effects": [
                 {"code": s.code, "text": _pair(s.en, s.zh)} for s in self.side_effects],
             "verified": pair("verified"),
+            "notes": pairs("notes"),
             "writes": pair("writes"),
             "credits": pairs("credits"),
             "params": [
@@ -467,8 +471,8 @@ def _check_year_base(n, today):
             out.append(("info", "Year base 2000 is the same as stock, so nothing changes.",
                         "Year base 2000 與 stock 相同，等於沒改。"))
         out.append(("info",
-                    f"The menu year range will be {n} to {min(n + 99, 2099)}; after a clock reset the camera shows {n}-01-01 08:00.",
-                    f"選單年份可調範圍會是 {n} 到 {min(n + 99, 2099)}；時鐘重設後顯示 {n}-01-01 08:00。"))
+                    f"The menu year range will be {n} to {min(n + 99, 2099)}; after a clock reset the camera shows {n}-01-01 (the time of day depends on your time zone, for example 08:00 at UTC+8).",
+                    f"選單年份可調範圍會是 {n} 到 {min(n + 99, 2099)}；時鐘重設後顯示 {n}-01-01（幾點依時區而定，例如 UTC+8 是 08:00）。"))
     return out
 
 
@@ -478,9 +482,11 @@ class RtcYearBase(Patch):
     name = "RTC year base"
     summary = "Default year after a clock reset becomes N (default 2024)"
     description = (
-        "Changes the RTC year base from 2000 to N. After the clock fails or the "
-        "battery runs out, the camera resets to N-01-01 08:00 instead of "
-        "2000-01-01, and the menu year range becomes N to 2099."
+        "The camera's real-time clock (RTC) keeps the date and time while the "
+        "camera is off. When the clock fails or the battery runs out, the "
+        "camera resets to 2000-01-01. This patch changes the year base from "
+        "2000 to N, so the camera resets to N-01-01 instead, and the menu year "
+        "range becomes N to 2099."
     )
     category = "preference"
     status = "verified"
@@ -511,6 +517,10 @@ class RtcYearBase(Patch):
         "Other N within the window are inferred from the code structure, not "
         "tested; N below 2000 is untested."
     )
+    notes = (
+        "After a clock reset, the time of day depends on your time zone, for "
+        "example 08:00 at UTC+8 (not verified).",
+    )
     writes = ("4 instruction immediates (VA 0x487A793C, 0x487A7AA4, "
               "0x4881817C, 0x488181C4).")
     params = (
@@ -521,8 +531,9 @@ class RtcYearBase(Patch):
     zh = {
         "name": "RTC 年份基準",
         "summary": "時鐘重設後的預設年份改成 N（預設 2024）",
-        "description": "把 RTC 的年份基準從 2000 改成 N。時鐘失效或電池耗盡後，相機會重設成 "
-                       "N-01-01 08:00，而不是 2000-01-01；選單的年份可調範圍變成 N 到 2099。",
+        "description": "相機的 RTC（即時時鐘）在關機時保存日期與時間。時鐘失效或電池耗盡後，"
+                       "相機會重設成 2000-01-01。這個 patch 把年份基準從 2000 改成 N，"
+                       "重設後就變成 N-01-01，選單的年份可調範圍也變成 N 到 2099。",
         "limits": ("刷入後 RTC 內的值會被平移解讀，必須用 Program Files 的原版 Camera Setup 重新同步時間。"
                    "本工具修改過的 CameraSetup.exe 永遠不會同步時間，只能拿來刷機。",
                    "N 必須介於今年減 99 與今年之間，且不大於 2099。N 大於今年無效：今年的日期寫不進 RTC，"
@@ -532,6 +543,7 @@ class RtcYearBase(Patch):
         "verified": "N={2020, 2024, 2026} 已實機驗證；N=2028 負面測試"
                     "（N 大於今年）乾淨失敗：同步無效、選單年份下界等於 N；窗口內其他 N 為結構推論，"
                     "未實測；N 小於 2000 未測。",
+        "notes": ("時鐘重設後的時間（幾點）依時區而定，例如 UTC+8 是 08:00（未驗證）。",),
         "writes": "4 個指令立即值（VA 0x487A793C、0x487A7AA4、0x4881817C、0x488181C4）。",
     }
 
@@ -558,10 +570,10 @@ class DngNativeRes(Patch):
     name = "DNG native resolution"
     summary = "RAW is saved directly at 1952x1112"
     description = (
-        "Sets the DNG header DefaultCropOrigin and DefaultCropSize to (0,0) and "
-        "1952x1112. The camera already captures 1952x1112; the header only "
-        "declared the central 1920x1080 as the visible area. With this patch "
-        "RAW clips no longer need an exiftool batch step afterwards."
+        "Makes the camera save RAW (CinemaDNG) clips at their native 1952x1112. "
+        "The camera already captures 1952x1112, but the file header marked only "
+        "the central 1920x1080 as the visible area. With this patch RAW clips "
+        "no longer need an exiftool batch step afterwards."
     )
     category = "preference"
     status = "verified"
@@ -582,8 +594,8 @@ class DngNativeRes(Patch):
     zh = {
         "name": "DNG 原生解析度",
         "summary": "RAW 直接存成 1952×1112",
-        "description": "把 DNG 檔頭的 DefaultCropOrigin 與 DefaultCropSize 改成 (0,0) 和 1952×1112。"
-                       "相機本來就擷取 1952×1112 的影像，只是檔頭宣告只顯示中間的 1920×1080；"
+        "description": "讓相機把 RAW（CinemaDNG）直接存成原生的 1952×1112。"
+                       "相機本來就擷取 1952×1112 的影像，只是檔案標頭只標示中間的 1920×1080 為可見範圍；"
                        "改完後 RAW 不必再事後用 exiftool 批次改。",
         "limits": ("只影響 CinemaDNG（RAW）；ProRes 不變（已實測）。",
                    "改的是檔頭宣告，不是感光元件的擷取模式。",

@@ -262,6 +262,9 @@ class PatchField(ttk.Frame):
             put(t("opt_how") + "\n", "dim")
         heading("h_verified")
         put(d["verified"][lang] + "\n")
+        if d["notes"]:
+            heading("h_notes")
+            bullets([x[lang] for x in d["notes"]])
         heading("h_writes")
         put(d["writes"][lang] + "\n", "mono")
         if d["credits"]:

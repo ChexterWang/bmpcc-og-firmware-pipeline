@@ -52,6 +52,7 @@ TEXT = {
     "h_after": {"en": "After applying", "zh": "套用後要做的事"},
     "h_options": {"en": "Options", "zh": "選項"},
     "h_verified": {"en": "Verification", "zh": "實測狀況"},
+    "h_notes": {"en": "Notes", "zh": "備註"},
     "h_writes": {"en": "What it changes", "zh": "改動範圍"},
     "h_credits": {"en": "Credits", "zh": "來源"},
     "opt_default": {"en": "Default", "zh": "預設值"},
