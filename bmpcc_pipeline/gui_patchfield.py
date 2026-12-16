@@ -103,6 +103,10 @@ class PatchField(ttk.Frame):
                                       foreground=fg)
         self.detail.tag_configure("tag_action", font=("Segoe UI", 8), background="#d9e8fb",
                                   foreground="#0a3a7a")
+        for kind in ("fix", "preference", "compat", "test", "experimental"):  # category tags
+            bg, fg = BADGE[kind]
+            self.detail.tag_configure("cat_" + kind, font=("Segoe UI", 8), background=bg,
+                                      foreground=fg)
 
         self.summary = ttk.Label(self, foreground="#333333")
         self.summary.pack(anchor="w", padx=10, pady=(0, 2))
@@ -182,16 +186,11 @@ class PatchField(ttk.Frame):
         cb.pack(side="left", padx=(4, 0))
         if p.status:  # packed before the name so a long name is cut, never the badge
             _badge(row, p.status, t("status_" + p.status)).pack(side="right", padx=6)
-        if self.view == "simple":  # plain title, the key underneath so --patch still matches
-            box = tk.Frame(row, bg=bg)
-            box.pack(side="left", fill="x", expand=True, pady=2)
-            name = tk.Label(box, text=p.display_name(gui_text.LANG, "simple"), bg=bg,
+        if self.view == "simple":  # plain title only; the CLI key is for the Detailed view
+            name = tk.Label(row, text=p.display_name(gui_text.LANG, "simple"), bg=bg,
                             font=FONT_B, anchor="w")
-            name.pack(fill="x")
-            sub = tk.Label(box, text=p.key, bg=bg, fg="#555555", font=("Consolas", 8),
-                           anchor="w")
-            sub.pack(fill="x")
-            widgets = (row, box, name, sub)
+            name.pack(side="left", fill="x", expand=True, pady=4)
+            widgets = (row, name)
         else:
             name = tk.Label(row, text=p.tr("name", gui_text.LANG), bg=bg, font=FONT_B,
                             anchor="w")
@@ -308,8 +307,7 @@ class PatchField(ttk.Frame):
             for x in items:
                 put("•  " + x + "\n", "li")
 
-        put(name + "  ", "title")
-        put(p.key + "\n", "code")
+        put(name + "\n", "title")
         if p.status:
             put(" " + t("status_" + p.status) + " ", "tag_" + p.status)
         if any(s.code == "resync-clock" for s in p.side_effects):
@@ -364,6 +362,12 @@ class PatchField(ttk.Frame):
         if d["experimental"]:
             put("  " + t("badge_experimental") + " ", "exp")
         put("\n")
+        # category and status tags, as in the mock (Simple shows the status tag only)
+        put(" " + t("cat_" + d["category"]) + " ", "cat_" + d["category"])
+        if p.status:
+            put("  ")
+            put(" " + t("status_" + p.status) + " ", "tag_" + p.status)
+        put("\n", "gap")
         put(d["description"][lang] + "\n")
         heading("h_limits")
         bullets([x[lang] for x in d["limits"]])
