@@ -27,10 +27,11 @@ re-flashed.
 | `sd-highspeed-fix` (SD) — newer SDXC cards | **Working** (hardware-verified alone and stacked with P1–P3, RAW only; ProRes not tested); reproduces Kranski's HSFIX byte for byte. See [docs/CLOCK_DNG_SD_PATCHES.md](docs/CLOCK_DNG_SD_PATCHES.md) |
 | 1080p60 descriptor | **Experimental** — appears in the menu and records ProRes, but the OG's FPGA video pipeline has no 60p timing, so the image is broken (purple bars / alternating exposure). |
 | Global shutter | **Not working.** The sensor supports it, but the OG firmware/FPGA does not expose the required readout mode. |
-| SD-card compatibility | **Diagnosis only.** Novel cards fail inside the FPGA SD-host init; not fixable from BlamOS. |
 
-The pipeline itself is the deliverable. Feature patches depend on the hardware
-and are provided as examples of how to add your own.
+The pipeline is the core of the project; the clock, DNG and SD patches above are
+hardware-verified on one camera body and double as examples of how to add your own
+(see [docs/PATCHES.md](docs/PATCHES.md)). The 1080p60 and global-shutter rows are
+kept as a record of what did not work.
 
 ---
 
