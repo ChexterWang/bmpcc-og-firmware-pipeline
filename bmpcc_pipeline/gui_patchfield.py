@@ -39,8 +39,9 @@ def ask_experimental(names):
 
 class PatchField(ttk.Frame):
     def __init__(self, master, selection=None, on_change=None, confirm_experimental=None,
-                 today=None):
+                 today=None, view="detailed"):
         super().__init__(master)
+        self.view = view       # "simple" | "detailed": only changes what is drawn
         self.sel = selection or PatchSelection()
         self.on_change = on_change
         self.confirm = confirm_experimental or ask_experimental
@@ -92,16 +93,43 @@ class PatchField(ttk.Frame):
         self.detail.tag_configure("li", lmargin1=14, lmargin2=26)
         self.detail.tag_configure("mono", font=MONO)
         self.detail.tag_configure("dim", foreground="#666666")
+        self.detail.tag_configure("gap", spacing1=4)
+        self.detail.tag_configure("credit", font=("Segoe UI", 8), foreground="#666666",
+                                  spacing1=14)
+        for kind in ("verified", "test", "experimental"):
+            bg, fg = BADGE[kind]
+            self.detail.tag_configure("tag_" + kind, font=("Segoe UI", 8), background=bg,
+                                      foreground=fg)
+        self.detail.tag_configure("tag_action", font=("Segoe UI", 8), background="#d9e8fb",
+                                  foreground="#0a3a7a")
 
         self.summary = ttk.Label(self, foreground="#333333")
         self.summary.pack(anchor="w", padx=10, pady=(0, 2))
         self.msgs = tk.Frame(self)
         self.msgs.pack(fill="x", padx=10)
+        self.foot = ttk.Label(self, foreground="#555555")
         self.cli_label = ttk.Label(self, foreground="#555555")
-        self.cli_label.pack(anchor="w", padx=10, pady=(4, 0))
         self.cli_text = tk.Text(self, height=2, wrap="char", font=MONO, relief="solid",
                                 borderwidth=1, bg="#f4f4f2")
-        self.cli_text.pack(fill="x", padx=10, pady=(0, 8))
+        self._layout_tail()
+
+    def _layout_tail(self):
+        """Below the messages: one hint line in Simple, the CLI line in Detailed."""
+        for w in (self.foot, self.cli_label, self.cli_text):
+            w.pack_forget()
+        if self.view == "simple":
+            self.foot.pack(anchor="w", padx=10, pady=(4, 8))
+        else:
+            self.cli_label.pack(anchor="w", padx=10, pady=(4, 0))
+            self.cli_text.pack(fill="x", padx=10, pady=(0, 8))
+
+    def set_view(self, view):
+        """Switch between the Simple and Detailed drawing; selection and focus stay."""
+        if view not in ("simple", "detailed"):
+            raise ValueError(f"unknown view {view!r}")
+        self.view = view
+        self._layout_tail()
+        self.refresh(structural=True)
 
     # -- list -----------------------------------------------------------------
     def _rebuild_list(self):
@@ -132,12 +160,24 @@ class PatchField(ttk.Frame):
         cb.pack(side="left", padx=(4, 0))
         if p.status:  # packed before the name so a long name is cut, never the badge
             _badge(row, p.status, t("status_" + p.status)).pack(side="right", padx=6)
-        name = tk.Label(row, text=p.tr("name", gui_text.LANG), bg=bg, font=FONT_B,
-                        anchor="w")
-        name.pack(side="left", fill="x", expand=True, pady=4)
-        for w in (row, name):
+        if self.view == "simple":  # plain title, the key underneath so --patch still matches
+            box = tk.Frame(row, bg=bg)
+            box.pack(side="left", fill="x", expand=True, pady=2)
+            name = tk.Label(box, text=p.display_name(gui_text.LANG, "simple"), bg=bg,
+                            font=FONT_B, anchor="w")
+            name.pack(fill="x")
+            sub = tk.Label(box, text=p.key, bg=bg, fg="#555555", font=("Consolas", 8),
+                           anchor="w")
+            sub.pack(fill="x")
+            widgets = (row, box, name, sub)
+        else:
+            name = tk.Label(row, text=p.tr("name", gui_text.LANG), bg=bg, font=FONT_B,
+                            anchor="w")
+            name.pack(side="left", fill="x", expand=True, pady=4)
+            widgets = (row, name)
+        for w in widgets:
             w.bind("<Button-1>", lambda e, k=p.key: self._focus(k))
-        if p.key in self.sel.selected:
+        if self.view == "detailed" and p.key in self.sel.selected:
             for q in p.params:
                 self._subrow(p, q, bg="#fafaf8" if not focus else "#dfe9f8")
         tk.Frame(self.inner, bg="#ecebe8", height=1).pack(fill="x")
@@ -174,7 +214,7 @@ class PatchField(ttk.Frame):
         on = self._vars[key].get()
         patch = patches.get_patch(key)
         if on and patch.experimental:
-            if not self.confirm(patch.tr("name", gui_text.LANG)):
+            if not self.confirm(patch.display_name(gui_text.LANG, self.view)):
                 self._vars[key].set(False)
                 return
         self.sel.set_selected(key, on)
@@ -212,6 +252,7 @@ class PatchField(ttk.Frame):
             tk.Label(self.msgs, text="• " + i.text(gui_text.LANG), fg=LEVEL_FG[i.level],
                      font=FONT, wraplength=760, justify="left", anchor="w"
                      ).pack(fill="x", anchor="w")
+        self.foot.configure(text=t("simple_footer"))
         self.cli_label.configure(text=t("cli_label"))
         self.cli_text.configure(state="normal")
         self.cli_text.delete("1.0", "end")
@@ -221,7 +262,64 @@ class PatchField(ttk.Frame):
         if self.on_change:
             self.on_change(ev)
 
+    def _year_in_effect(self, p):
+        """The year base to quote in a one-liner: the typed value if customized and valid."""
+        for q in p.params:
+            if q.id == "year_base":
+                text = self.sel.value_of(p.key, q.id).strip()
+                return text if text.isdigit() else str(q.default)
+        return None
+
+    def _draw_simple(self):
+        lang = gui_text.LANG
+        p = patches.get_patch(self.focus_key)
+        d = p.to_dict()
+        name, line, good = p.simple_text(lang, year=self._year_in_effect(p))
+        w = self.detail
+        w.configure(state="normal")
+        w.delete("1.0", "end")
+
+        def put(text, *tags):
+            w.insert("end", text, tags)
+
+        def bullets(items):
+            for x in items:
+                put("•  " + x + "\n", "li")
+
+        put(name + "  ", "title")
+        put(p.key + "\n", "code")
+        if p.status:
+            put(" " + t("status_" + p.status) + " ", "tag_" + p.status)
+        if any(s.code == "resync-clock" for s in p.side_effects):
+            put("  ")
+            put(" " + t("tag_resync") + " ", "tag_action")
+        put("\n")
+        put(line + "\n", "gap")
+        after = p.simple_after(lang)
+        if after:
+            put(t("simple_after") + "\n", "h")
+            bullets(after)
+        if good:
+            put(t("simple_good") + "\n", "h")
+            bullets(good)
+        if p.params:
+            put(t("simple_setting") + "\n", "h")
+            for q in d["params"]:
+                on = (p.key, q["id"]) in self.sel.custom
+                put(q["label"][lang], "h")
+                put(": ")
+                put(self.sel.value_of(p.key, q["id"]), "mono")
+                put(f"  ({t('simple_customized') if on else t('simple_default')}; "
+                    f"{t('simple_setting_hint')})\n", "dim")
+        if d["credits"]:
+            put(f"{t('h_credits')}: " + "; ".join(x[lang] for x in d["credits"]) + "\n",
+                "credit")
+        w.configure(state="disabled")
+        w.yview_moveto(0)
+
     def _draw_detail(self):
+        if self.view == "simple":
+            return self._draw_simple()
         lang = gui_text.LANG
         p = patches.get_patch(self.focus_key)
         d = p.to_dict()

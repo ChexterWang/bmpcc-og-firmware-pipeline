@@ -27,6 +27,14 @@ Traditional Chinese version of the same field):
     One sentence on what has (and has not) been tested on hardware.
 ``notes``
     Optional side remarks, shown after the verification.
+``simple``
+    The short wording of the GUI's "Simple" view, ``{"en": {...}, "zh": {...}}``
+    with ``name`` (plain title), ``line`` (one sentence, may contain ``{year}``)
+    and ``good`` (the one or two limits worth keeping).  Every sentence must be
+    backed by the detailed fields above: no claim that is not made there.
+    What the user must do after flashing comes from ``side_effects``; the
+    optional ``after`` gives a shorter wording of the same sentences, one per
+    side effect, for the Simple view's own "After flashing" heading.
 ``writes``
     Where the patch writes, for humans.
 ``credits``
@@ -113,6 +121,7 @@ class Patch:
     side_effects = ()
     verified = ""
     notes = ()
+    simple = None
     writes = ""
     credits = ()
     params = ()
@@ -174,8 +183,53 @@ class Patch:
             return en
         return zh
 
+    def display_name(self, lang="en", view="detailed"):
+        """The name as the list shows it: the plain title in the Simple view."""
+        if view == "simple":
+            return self.simple_text(lang)[0]
+        return self.tr("name", lang)
+
+    def simple_text(self, lang="en", year=None):
+        """The Simple view's ``(name, line, good)`` in ``lang``.
+
+        ``{year}`` in the line is replaced by ``year`` (the year base in effect)
+        when given.  Falls back to the plain ``name`` and ``summary`` for a patch
+        that declares no ``simple`` text.
+        """
+        if not self.simple:
+            return self.tr("name", lang), self.tr("summary", lang), ()
+        s = self.simple.get(lang) or self.simple["en"]
+        line = s["line"].replace("{year}", str(year)) if year is not None else s["line"]
+        return s["name"], line, tuple(s["good"])
+
+    def simple_after(self, lang="en"):
+        """What to do after flashing, for the Simple view.
+
+        The Simple view puts these under its own "After flashing" heading, so a
+        patch may declare ``after`` (one shorter sentence per side effect) to
+        avoid repeating "After flashing,"; otherwise the side effects are used as they are.
+        """
+        s = (self.simple or {}).get(lang) or (self.simple or {}).get("en") or {}
+        if s.get("after"):
+            return tuple(s["after"])
+        return tuple((se.zh if lang == "zh" and se.zh else se.en) for se in self.side_effects)
+
     def to_dict(self):
         """JSON-friendly description; every text is ``{en, zh}``."""
+        def simple():
+            if not self.simple:
+                return None
+            en, zh = self.simple["en"], self.simple.get("zh") or self.simple["en"]
+            a_zh = self.simple_after("zh")
+            return {
+                "name": _pair(en["name"], zh["name"]),
+                "line": _pair(en["line"], zh["line"]),
+                "good": [_pair(e, zh["good"][i] if i < len(zh["good"]) else "")
+                         for i, e in enumerate(en["good"])],
+                "after": [_pair(e, a_zh[i] if i < len(a_zh) else "")
+                          for i, e in enumerate(self.simple_after("en"))],
+            }
+
         def pair(field):
             return _pair(getattr(self, field), self.zh.get(field))
 
@@ -198,6 +252,7 @@ class Patch:
                 {"code": s.code, "text": _pair(s.en, s.zh)} for s in self.side_effects],
             "verified": pair("verified"),
             "notes": pairs("notes"),
+            "simple": simple(),
             "writes": pair("writes"),
             "credits": pairs("credits"),
             "params": [
@@ -229,6 +284,18 @@ class VersionBump(Patch):
     )
     category = "test"
     status = "test"
+    simple = {
+        "en": {
+            "name": "Change the version number (test only)",
+            "line": "Changes only the version label, to test the flashing steps.",
+            "good": ("When the version is not 2.1, the original Camera Setup no longer syncs the time.",),
+        },
+        "zh": {
+            "name": "改版本號（僅供測試）",
+            "line": "只改版本標籤，用來測試刷機流程。",
+            "good": ("版本不是 2.1 時，原版 Camera Setup 不再同步時間。",),
+        },
+    }
     limits = (
         "The version string must be exactly 3 characters.",
         "When the version is not 2.1, the original Camera Setup decides an "
@@ -272,6 +339,18 @@ class Enable60p(Patch):
     )
     category = "experimental"
     status = "experimental"
+    simple = {
+        "en": {
+            "name": "Add a 1080p60 mode (broken)",
+            "line": "Adds a 1080p60 menu entry, but preview and recording do not work.",
+            "good": ("For research only. Ticking it asks for confirmation.",),
+        },
+        "zh": {
+            "name": "加入 1080p60 模式（已損壞）",
+            "line": "選單多出 1080p60，但預覽與錄影都不能用。",
+            "good": ("僅供研究。勾選時會要求確認。",),
+        },
+    }
     experimental = True
     limits = (
         "Preview and recording are broken; not usable in practice.",
@@ -377,6 +456,18 @@ class FixTimeAdjust(Patch):
     )
     category = "fix"
     status = "verified"
+    simple = {
+        "en": {
+            "name": "Fix the time-setting bug",
+            "line": "Lowering the hour or minute no longer jumps to a wrong value.",
+            "good": (),
+        },
+        "zh": {
+            "name": "修正時間設定的 bug",
+            "line": "時、分往下調不會再跳到錯誤的值。",
+            "good": (),
+        },
+    }
     limits = (
         "Stock 2.1 (BlamOS) images only; the original instructions are checked "
         "word by word before patching, and the build is refused on any mismatch.",
@@ -490,6 +581,21 @@ class RtcYearBase(Patch):
     )
     category = "preference"
     status = "verified"
+    simple = {
+        "en": {
+            "name": "Set the default year after a clock reset",
+            "line": "After a reset the camera starts from {year} instead of 2000.",
+            "after": ("Re-sync the time with the original Camera Setup "
+                      "(open the program first, then plug in the camera).",),
+            "good": (),
+        },
+        "zh": {
+            "name": "設定時鐘重設後的預設年份",
+            "line": "時鐘重設後，相機從 {year} 年開始，不是 2000 年。",
+            "after": ("用原版 Camera Setup 重新同步時間（先開程式再插相機）。",),
+            "good": (),
+        },
+    }
     limits = (
         "After flashing, the value stored in the RTC is read shifted, so you "
         "must re-sync the time with the original Camera Setup from Program "
@@ -577,6 +683,18 @@ class DngNativeRes(Patch):
     )
     category = "preference"
     status = "verified"
+    simple = {
+        "en": {
+            "name": "Save RAW at the full 1952x1112",
+            "line": "RAW clips come out at 1952x1112, with no exiftool step.",
+            "good": ("Checked only with exiftool and DaVinci Resolve.",),
+        },
+        "zh": {
+            "name": "RAW 存成完整的 1952x1112",
+            "line": "RAW 影片直接是 1952x1112，不必再用 exiftool 處理。",
+            "good": ("只用 exiftool 與 DaVinci Resolve 檢查過。",),
+        },
+    }
     limits = (
         "Affects CinemaDNG (RAW) only; ProRes is unchanged (tested).",
         "Changes the header declaration, not the sensor readout mode.",
@@ -639,6 +757,18 @@ class SdHighspeedFix(Patch):
     )
     category = "compat"
     status = "verified"
+    simple = {
+        "en": {
+            "name": "Support newer SD cards",
+            "line": "Newer SDXC cards are recognized and can record RAW.",
+            "good": ("It cannot make a slow card fast: RAW needs about 60 MB/s sustained write.",),
+        },
+        "zh": {
+            "name": "支援較新的 SD 卡",
+            "line": "較新的 SDXC 卡能被辨識並錄 RAW。",
+            "good": ("不能讓慢卡變快：RAW 約需持續寫入 60 MB/s。",),
+        },
+    }
     limits = (
         "Changes only 3 words; the FPGA image is untouched. Stock 2.1 images only.",
         "It cannot make a slow card fast: RAW needs roughly 60 MB/s sustained "

@@ -49,7 +49,12 @@ After `apply()`, the framework calls `rebuild()` and verifies the result.
 A patch can declare more than `key`, `name` and `description`: `summary`, `category`,
 `limits`, `side_effects` (`SideEffect(code, text)`), `verified`, `writes`, `credits` and
 `params` (`Param(...)`). `list`, `info` and the GUI show these fields, and an optional `zh`
-dict carries a Traditional Chinese version of each text. See the module docstring of
+dict carries a Traditional Chinese version of each text. The GUI's *Simple* view uses the
+optional `simple` declaration instead: a plain `name`, a one-sentence `line` (`{year}` is filled
+in for a year-base patch), up to two `good` (limits worth keeping), and optionally a shorter
+`after`, each in `en` and `zh`. Every sentence there must be backed by the detailed fields; a
+unit test (`tests/test_simple.py`) checks that both languages exist and stay short, and
+`list --json` shows it under `simple`. See the module docstring of
 `bmpcc_pipeline/patches.py` and the patches in `docs/CLOCK_DNG_SD_PATCHES.md` for examples.
 
 Patches stack: `--patch` can be repeated and the patches are applied in **registration order**

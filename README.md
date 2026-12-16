@@ -75,6 +75,12 @@ python main.py
    the right. Patches with an option (RTC year base, Version bump) show a *Customize*
    row; leave it unticked to use the default. The line under the list is the
    equivalent command line. Use the **English | 繁體中文** links to switch language.
+   The **Simple | Detailed** links on this block's title line switch how much is shown:
+   *Detailed* (the default) is everything above; *Simple* shows only a plain title, the
+   test status, one sentence, what to do after flashing, anything worth knowing, the
+   current setting (read-only) and the credits, and hides the *Customize* rows and the
+   command line. Warnings and errors are shown in both. The language and view you
+   chose are remembered (a small `settings.json` under `%APPDATA%\BMPCC-Firmware-Patcher`).
    For a first run, *Version bump (safe test)* is the lowest-risk choice.
 3. **Output** — where to save the patched image.
 4. **Build patched image** — rebuilds and verifies the container (disabled while the
@@ -193,6 +199,7 @@ bmpcc_pipeline/
   gui_patchfield.py          the Patches block: tick list, description, messages, CLI line
   gui_model.py               selection state and checks behind it (no Tk, unit tested)
   gui_text.py                every GUI string, English and Traditional Chinese
+  settings.py                remembered language and view (a small JSON file)
   cli.py                     command line
 docs/
   FORMAT.md                  container format & integrity

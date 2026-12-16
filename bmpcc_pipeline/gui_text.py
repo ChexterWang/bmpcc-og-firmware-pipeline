@@ -10,6 +10,10 @@ LANG = "en"
 
 LANG_NAMES = (("en", "English"), ("zh", "繁體中文"))
 
+# The two views of the Patches block.  The names are not translated, like the
+# language names, so the link looks the same in both languages.
+VIEW_NAMES = (("simple", "Simple"), ("detailed", "Detailed"))
+
 TEXT = {
     # --- window -----------------------------------------------------------
     "app_title": {
@@ -61,6 +65,18 @@ TEXT = {
         "en": "Tick \"Customize\" under this patch in the list to change it; "
               "otherwise the default is used and the flag is left out of the CLI.",
         "zh": "在清單裡這個 patch 底下勾選「自訂」才能修改；沒勾就用預設值，CLI 也不帶這個旗標。"},
+    # Simple view (the wording of each patch lives with the patch, in ``Patch.simple``)
+    "simple_after": {"en": "After flashing", "zh": "刷入後要做"},
+    "simple_good": {"en": "Good to know", "zh": "請留意"},
+    "simple_setting": {"en": "Setting", "zh": "設定值"},
+    "simple_setting_hint": {"en": "change it in Detailed", "zh": "要修改請切到 Detailed"},
+    "simple_customized": {"en": "customized", "zh": "已自訂"},
+    "simple_default": {"en": "default", "zh": "預設"},
+    "simple_footer": {
+        "en": "Simple view hides technical details. Switch to Detailed to see limitations "
+              "and verification.",
+        "zh": "Simple 檢視隱藏技術細節。要看限制與實測狀況，請切到 Detailed。"},
+    "tag_resync": {"en": "Needs clock re-sync", "zh": "需重新同步時間"},
     # badges
     "cat_fix": {"en": "Fix", "zh": "修正"},
     "cat_preference": {"en": "Preference", "zh": "偏好"},

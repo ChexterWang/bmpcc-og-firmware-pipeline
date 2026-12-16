@@ -10,7 +10,7 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from . import gui_text
+from . import gui_text, settings
 from .gui_patchfield import PatchField
 from .gui_text import t
 from .patcher import CameraSetup, inspect
@@ -59,13 +59,16 @@ def find_stock_source(folder, chosen=""):
 DEFAULT_PATCHES =("fix-time-adjust", "rtc-year-base", "dng-native-res")
 
 
-def _names(keys):
-    return ", ".join(get_patch(k).tr("name", gui_text.LANG) for k in keys)
+def _names(keys, view="detailed"):
+    return ", ".join(get_patch(k).display_name(gui_text.LANG, view) for k in keys)
 
 
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
+        saved = settings.load()          # language and view of the last run
+        gui_text.set_lang(saved["lang"])
+        self.view = saved["view"]
         self.geometry("920x960")
         self.minsize(820, 760)
         self.q = queue.Queue()
@@ -124,10 +127,14 @@ class App(tk.Tk):
         self.langbar.place(relx=1.0, x=-14, y=-3, anchor="ne")
 
         # 2 patches
-        lf = self._reg(ttk.LabelFrame(root), "sec_patches")
-        lf.pack(fill="x", pady=4)
-        self.field = PatchField(lf, on_change=self._on_selection)
+        wrap = ttk.Frame(root)
+        wrap.pack(fill="x", pady=4)
+        lf = self._reg(ttk.LabelFrame(wrap), "sec_patches")
+        lf.pack(fill="x")
+        self.field = PatchField(lf, on_change=self._on_selection, view=self.view)
         self.field.pack(fill="x")
+        self.viewbar = tk.Frame(wrap)   # "Simple | Detailed", same look as the language links
+        self.viewbar.place(relx=1.0, x=-14, y=-3, anchor="ne")
 
         # 3 output
         lf = self._reg(ttk.LabelFrame(root), "sec_output")
@@ -186,26 +193,40 @@ class App(tk.Tk):
         gui_text.set_lang(code)
         self.apply_lang()
         self.field.refresh(structural=True)
+        self._remember()
+
+    def set_view(self, view):
+        self.view = view
+        self.field.set_view(view)
+        self._draw_links(self.viewbar, gui_text.VIEW_NAMES, view, self.set_view)
+        self._remember()
+
+    def _remember(self):
+        settings.save({"lang": gui_text.LANG, "view": self.view})
+
+    def _draw_links(self, bar, names, current, on_click):
+        """``A | B`` on a title line: the current one bold, the others links."""
+        for w in bar.winfo_children():
+            w.destroy()
+        bg = ttk.Style(self).lookup("TFrame", "background") or self.cget("bg")
+        bar.configure(bg=bg)
+        for i, (code, name) in enumerate(names):
+            if i:
+                tk.Label(bar, text="|", bg=bg, fg="#666").pack(side="left", padx=4)
+            if code == current:
+                tk.Label(bar, text=name, bg=bg, font=("Segoe UI", 9, "bold")).pack(side="left")
+            else:
+                lk = tk.Label(bar, text=name, bg=bg, fg="#0a56c2", cursor="hand2",
+                              font=("Segoe UI", 9, "underline"))
+                lk.pack(side="left")
+                lk.bind("<Button-1>", lambda e, c=code: on_click(c))
 
     def apply_lang(self):
         self.title(t("app_title"))
         for widget, option, key in self._i18n:
             widget.configure(**{option: t(key)})
-        for w in self.langbar.winfo_children():
-            w.destroy()
-        bg = ttk.Style(self).lookup("TFrame", "background") or self.cget("bg")
-        self.langbar.configure(bg=bg)
-        for i, (code, name) in enumerate(gui_text.LANG_NAMES):
-            if i:
-                tk.Label(self.langbar, text="|", bg=bg, fg="#666").pack(side="left", padx=4)
-            if code == gui_text.LANG:
-                tk.Label(self.langbar, text=name, bg=bg,
-                         font=("Segoe UI", 9, "bold")).pack(side="left")
-            else:
-                lk = tk.Label(self.langbar, text=name, bg=bg, fg="#0a56c2", cursor="hand2",
-                              font=("Segoe UI", 9, "underline"))
-                lk.pack(side="left")
-                lk.bind("<Button-1>", lambda e, c=code: self.set_lang(c))
+        self._draw_links(self.langbar, gui_text.LANG_NAMES, gui_text.LANG, self.set_lang)
+        self._draw_links(self.viewbar, gui_text.VIEW_NAMES, self.view, self.set_view)
 
     def _on_selection(self, ev):
         self.build_btn.configure(state="normal" if ev.can_build else "disabled")
@@ -370,7 +391,7 @@ class App(tk.Tk):
             return
         resync = self._resync_keys(patched)
         if resync and not messagebox.askyesno(
-                t("dlg_resync_title"), t("dlg_resync_body", names=_names(resync))):
+                t("dlg_resync_title"), t("dlg_resync_body", names=_names(resync, self.view))):
             return
         self._set_status(t("status_staging"))
         self._log("Staging patched image…")
