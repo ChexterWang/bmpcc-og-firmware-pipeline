@@ -25,7 +25,14 @@ BADGE = {  # kind -> (background, foreground)
     "preference": ("#ece4f7", "#5a3a8a"),
     "compat": ("#d8f0ee", "#1f6b66"),
 }
-LEVEL_FG = {"error": "#b00020", "warn": "#8a5a00", "notice": "#0a56c2", "info": "#555555"}
+# message boxes (same colours as the mock): left stripe, background, text
+LEVEL_STYLE = {
+    "error": ("#d13438", "#fdecec", "#7a1417"),
+    "warn": ("#e0a100", "#fff6d9", "#5c4300"),
+    "notice": ("#1a6fd1", "#e8f1fd", "#123e73"),
+    "info": ("#9e9a91", "#f4f3f1", "#444444"),
+}
+MSG_PAD = 3 + 2 * 8 + 4   # stripe, label padding on both sides, a little slack
 FOCUS_BG = "#cfe0f7"
 
 
@@ -107,7 +114,9 @@ class PatchField(ttk.Frame):
                                       foreground=fg)
 
         self.summary = ttk.Label(self, foreground="#333333")
-        self.msgs = tk.Frame(self)
+        # plain tk widgets would take the system grey, not the clam theme's: copy the ttk one
+        self.bg = ttk.Style(self).lookup("TFrame", "background") or "#dcdad5"
+        self.msgs = tk.Frame(self, bg=self.bg)
         self.msgs.bind("<Configure>", self._wrap_msgs)
         self.foot = ttk.Label(self, foreground="#555555")
         # Detailed only: "Equivalent CLI:", the command on one line (read-only), a Copy button
@@ -139,8 +148,10 @@ class PatchField(ttk.Frame):
 
     def _wrap_msgs(self, e):
         """Message labels wrap at the width of the column (it is draggable now)."""
-        for w in self.msgs.winfo_children():
-            w.configure(wraplength=max(e.width - 4, 100))
+        for box in self.msgs.winfo_children():
+            for w in box.winfo_children():
+                if isinstance(w, tk.Label):
+                    w.configure(wraplength=max(e.width - MSG_PAD, 100))
 
     def _copy_cli(self):
         self.clipboard_clear()
@@ -298,13 +309,17 @@ class PatchField(ttk.Frame):
         # Simple shows only what needs attention (warnings, errors); the notices repeat what
         # the description pane and the Stage dialog already say
         shown = ("error", "warn") if self.view == "simple" else ("error", "warn", "notice")
-        wrap = max(self.msgs.winfo_width() - 4, 100)
+        wrap = max(self.msgs.winfo_width() - MSG_PAD, 100)
         for i in ev.issues:
             if i.level not in shown:
                 continue
-            tk.Label(self.msgs, text="• " + i.text(gui_text.LANG), fg=LEVEL_FG[i.level],
-                     font=FONT, wraplength=wrap, justify="left", anchor="w"
-                     ).pack(fill="x", anchor="w")
+            stripe, bg, fg = LEVEL_STYLE[i.level]
+            box = tk.Frame(self.msgs, bg=bg)
+            box.pack(fill="x", pady=2)
+            tk.Frame(box, bg=stripe, width=3).pack(side="left", fill="y")
+            tk.Label(box, text=i.text(gui_text.LANG), fg=fg, bg=bg, font=FONT, wraplength=wrap,
+                     justify="left", anchor="w", padx=8, pady=2
+                     ).pack(side="left", fill="x", expand=True)
         if not self.msgs.winfo_children():
             # a Tk frame that lost all its children keeps its last height: pin it flat
             self.msgs.configure(height=1)
