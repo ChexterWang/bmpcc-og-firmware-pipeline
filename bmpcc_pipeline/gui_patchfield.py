@@ -45,6 +45,11 @@ def ask_experimental(names):
     return messagebox.askyesno(t("dlg_exp_title"), t("dlg_exp_body", names=names))
 
 
+def is_test(p):
+    """Test and experimental patches: the ones only the Detailed view lists."""
+    return p.category in ("test", "experimental")
+
+
 class PatchField(ttk.Frame):
     def __init__(self, master, detail_parent, selection=None, on_change=None,
                  confirm_experimental=None, today=None, view="detailed"):
@@ -94,8 +99,6 @@ class PatchField(ttk.Frame):
         self.detail.tag_configure("title", font=("Segoe UI", 11, "bold"))
         self.detail.tag_configure("code", font=MONO, foreground="#666666")
         self.detail.tag_configure("h", font=FONT_B, spacing1=10)
-        self.detail.tag_configure("exp", font=("Segoe UI", 8), background="#fdecc8",
-                                  foreground="#8a5a00")
         self.detail.tag_configure("li", lmargin1=14, lmargin2=26)
         self.detail.tag_configure("mono", font=MONO)
         self.detail.tag_configure("dim", foreground="#666666")
@@ -164,6 +167,15 @@ class PatchField(ttk.Frame):
         if view not in ("simple", "detailed"):
             raise ValueError(f"unknown view {view!r}")
         self.view = view
+        if view == "simple":
+            # Simple lists only the daily patches: leaving the test group ticked would
+            # build patches the view cannot show, so going to Simple unticks them
+            for p in patches.PATCHES.values():
+                if is_test(p):
+                    self.sel.set_selected(p.key, False)
+            if is_test(patches.get_patch(self.focus_key)):
+                self.focus_key = next(p.key for p in patches.PATCHES.values()
+                                      if not is_test(p))
         self._layout_tail()
         self.refresh(structural=True)
 
@@ -204,14 +216,9 @@ class PatchField(ttk.Frame):
             for p in rows:
                 self._row(p)
 
-        def is_test(p):
-            return p.category in ("test", "experimental")
-
         group("group_common", lambda p: not is_test(p))
-        # Simple is for the daily patches: the test group appears only while one of its
-        # patches is still ticked (so it can be unticked and is never hidden while active)
-        group("group_test", (lambda p: is_test(p) and p.key in self.sel.selected)
-              if self.view == "simple" else is_test)
+        if self.view == "detailed":  # Simple is for the daily patches only
+            group("group_test", is_test)
 
     def _row(self, p):
         focus = p.key == self.focus_key
@@ -406,9 +413,7 @@ class PatchField(ttk.Frame):
                 put("•  " + x + "\n", "li")
 
         put(d["name"][lang] + "  ", "title")
-        put(d["key"], "code")
-        if d["experimental"]:
-            put("  " + t("badge_experimental") + " ", "exp")
+        put(d["key"], "code")  # the Experimental tag below already says it
         put("\n")
         # category and status tags, as in the mock (Simple shows the status tag only)
         put(" " + t("cat_" + d["category"]) + " ", "cat_" + d["category"])
@@ -438,7 +443,7 @@ class PatchField(ttk.Frame):
             heading("h_notes")
             bullets([x[lang] for x in d["notes"]])
         heading("h_writes")
-        put(d["writes"][lang] + "\n", "mono")
+        put(d["writes"][lang] + "\n")
         if d["credits"]:
             heading("h_credits")
             bullets([x[lang] for x in d["credits"]])

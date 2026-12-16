@@ -86,7 +86,6 @@ TEXT = {
     "status_verified": {"en": "Hardware-verified", "zh": "已實機驗證"},
     "status_test": {"en": "Pipeline test", "zh": "流程測試用"},
     "status_experimental": {"en": "Known broken", "zh": "已知損壞"},
-    "badge_experimental": {"en": "experimental", "zh": "experimental"},
 
     # --- section 3 and 4 ------------------------------------------------------------
     "sec_output": {"en": "3. Output and build", "zh": "3. 輸出與建立"},
