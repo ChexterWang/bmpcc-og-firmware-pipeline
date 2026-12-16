@@ -10,6 +10,7 @@ import sys
 import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
+from tkinter import font as tkfont
 
 from . import gui_text, settings
 from .gui_patchfield import PatchField
@@ -57,7 +58,12 @@ def find_stock_source(folder, chosen=""):
     return ""
 
 
-DEFAULT_PATCHES =("fix-time-adjust", "rtc-year-base", "dng-native-res")
+DEFAULT_PATCHES = ("fix-time-adjust", "rtc-year-base", "dng-native-res")
+
+# Default split of the two-column window, in percent: the left column of the window, and the
+# description pane of the right column (the log gets the rest).  Both sashes can be dragged.
+COL_LEFT = 42
+ROW_DESC = 51
 
 # Log colours: success green, note amber, error red, section headings blue.
 LOG_TAGS = {
@@ -123,8 +129,8 @@ class App(tk.Tk):
         saved = settings.load()          # language and view of the last run
         gui_text.set_lang(saved["lang"])
         self.view = saved["view"]
-        self.geometry("920x960")
-        self.minsize(820, 760)
+        self.geometry("1280x720")
+        self.minsize(1100, 680)
         self.q = queue.Queue()
 
         self.stock_var = tk.StringVar()
@@ -141,6 +147,7 @@ class App(tk.Tk):
             self.field.sel.set_selected(key, True)
         self.field.refresh(structural=True)
         self.after(100, self._poll)
+        self.after(50, self._set_sashes)
 
     # ------------------------------------------------------------------ UI
     def _reg(self, widget, key, option="text"):
@@ -155,92 +162,116 @@ class App(tk.Tk):
         except tk.TclError:
             pass
 
-        root = ttk.Frame(self, padding=12)
+        # the status bar is packed first so a short window never cuts it off
+        ttk.Label(self, textvariable=self.status, anchor="w",
+                  relief="sunken").pack(fill="x", side="bottom")
+        root = ttk.Frame(self, padding=(10, 6, 10, 4))
         root.pack(fill="both", expand=True)
 
-        self._reg(ttk.Label(root, font=("Segoe UI", 18, "bold")), "app_title").pack(anchor="w")
-        self._reg(ttk.Label(root, foreground="#444"), "subtitle").pack(
-            anchor="w", pady=(0, 8))
+        # title, subtitle and the language links on one line
+        head = ttk.Frame(root)
+        head.pack(fill="x")
+        self.langbar = tk.Frame(head)
+        self.langbar.pack(side="right")
+        self._reg(ttk.Label(head, font=("Segoe UI", 14, "bold")), "app_title").pack(side="left")
+        self._reg(ttk.Label(head, foreground="#444"), "subtitle").pack(
+            side="left", padx=(12, 0), anchor="s")
         warn = tk.Label(root, bg="#fff4ce", fg="#6b4e00", justify="left", anchor="w",
-                        padx=10, pady=6, font=("Segoe UI", 9), wraplength=860)
-        self._reg(warn, "disclaimer").pack(fill="x", pady=(0, 10))
+                        padx=10, pady=3, font=("Segoe UI", 9), wraplength=1200)
+        self._reg(warn, "disclaimer").pack(fill="x", pady=(4, 6))
+        warn.bind("<Configure>", lambda e: warn.configure(wraplength=max(e.width - 24, 200)))
 
-        # 1 stock, with the language links on the title line
-        wrap = ttk.Frame(root)
-        wrap.pack(fill="x", pady=4)
-        lf = self._reg(ttk.LabelFrame(wrap), "sec_stock")
-        lf.pack(fill="x")
+        # two columns on a draggable sash: steps 1 to 4 on the left; the description of the
+        # focused patch above the log on the right
+        self.cols = ttk.PanedWindow(root, orient="horizontal")
+        self.cols.pack(fill="both", expand=True)
+        left = ttk.Frame(self.cols)
+        right = ttk.Frame(self.cols)
+        self.cols.add(left, weight=COL_LEFT)
+        self.cols.add(right, weight=100 - COL_LEFT)
+        self.rows = ttk.PanedWindow(right, orient="vertical")
+        self.rows.pack(fill="both", expand=True, padx=(6, 0))
+        desc = self._reg(ttk.LabelFrame(self.rows), "desc_title")
+        logf = self._reg(ttk.LabelFrame(self.rows), "sec_log")
+        self.rows.add(desc, weight=ROW_DESC)
+        self.rows.add(logf, weight=100 - ROW_DESC)
+
+        # left column: 1 on top; 4 and 3 are packed from the bottom so a short window
+        # squeezes the patch list, not the flash buttons
+        lf = self._reg(ttk.LabelFrame(left), "sec_stock")
+        lf.pack(side="top", fill="x", pady=(0, 6))
         row = ttk.Frame(lf)
-        row.pack(fill="x", padx=8, pady=8)
+        row.pack(fill="x", padx=8, pady=6)
         ttk.Entry(row, textvariable=self.stock_var).pack(side="left", fill="x", expand=True)
+        hint = ttk.Label(row, text="?", width=2, anchor="center", relief="solid",
+                         cursor="question_arrow")
+        hint.pack(side="left", padx=(6, 0))
+        _Tooltip(hint, lambda: t("stock_hint"))
         self._reg(ttk.Button(row, command=self._browse_stock), "browse").pack(
-            side="left", padx=(8, 0))
-        self._reg(ttk.Label(lf, foreground="#666", font=("Segoe UI", 8)),
-                  "stock_hint").pack(anchor="w", padx=10, pady=(0, 6))
-        self.langbar = tk.Frame(wrap)
-        self.langbar.place(relx=1.0, x=-14, y=-3, anchor="ne")
+            side="left", padx=(6, 0))
 
-        # 2 patches
-        wrap = ttk.Frame(root)
-        wrap.pack(fill="x", pady=4)
-        lf = self._reg(ttk.LabelFrame(wrap), "sec_patches")
-        lf.pack(fill="x")
-        self.field = PatchField(lf, on_change=self._on_selection, view=self.view)
-        self.field.pack(fill="x")
-        self.viewbar = tk.Frame(wrap)   # "Simple | Detailed", same look as the language links
-        self.viewbar.place(relx=1.0, x=-14, y=-3, anchor="ne")
-
-        # 3 output and build (one block: path on the first row, buttons on the second)
-        lf = self._reg(ttk.LabelFrame(root), "sec_output")
-        lf.pack(fill="x", pady=4)
+        # 4 flash: path, the checkbox on its own row, then the buttons
+        lf = self._reg(ttk.LabelFrame(left), "sec_flash")
+        lf.pack(side="bottom", fill="x")
         row = ttk.Frame(lf)
-        row.pack(fill="x", padx=8, pady=(8, 0))
-        ttk.Entry(row, textvariable=self.out_var).pack(side="left", fill="x", expand=True)
-        self._reg(ttk.Button(row, command=self._browse_out), "save_as").pack(
-            side="left", padx=(8, 0))
-        row = ttk.Frame(lf)
-        row.pack(fill="x", padx=8, pady=8)
-        self.build_btn = self._reg(ttk.Button(row, command=self._build), "build")
-        self.build_btn.pack(side="left")
-        self._reg(ttk.Button(row, command=self._verify), "verify").pack(side="left", padx=8)
-        self.why = ttk.Label(row, foreground="#777")
-        self.why.pack(side="left", padx=4)
-
-        # 4 flash
-        lf = self._reg(ttk.LabelFrame(root), "sec_flash")
-        lf.pack(fill="x", pady=4)
-        row = ttk.Frame(lf)
-        row.pack(fill="x", padx=8, pady=(8, 0))
+        row.pack(fill="x", padx=8, pady=(6, 0))
         self._reg(ttk.Label(row), "camsetup_label").pack(side="left")
         ttk.Entry(row, textvariable=self.cs_var).pack(side="left", fill="x", expand=True, padx=8)
         self._reg(ttk.Button(row, command=self._browse_cs), "browse").pack(side="left")
         self._reg(ttk.Button(row, command=self._detect_cs), "detect").pack(
-            side="left", padx=(8, 0))
+            side="left", padx=(6, 0))
+        # a Checkbutton cannot wrap: it shows the long text while the column is wide enough
+        # and falls back to a short line (the long text is always its tooltip)
+        self.allow_row = ttk.Frame(lf)
+        self.allow_row.pack(fill="x", padx=8, pady=(4, 0))
+        self.allow = ttk.Checkbutton(self.allow_row, variable=self.force_var)
+        self.allow.pack(side="left")
+        _Tooltip(self.allow, lambda: t("allow_same_version"))
+        self.allow_row.bind("<Configure>", lambda e: self._fit_allow())
         row = ttk.Frame(lf)
-        row.pack(fill="x", padx=8, pady=8)
+        row.pack(fill="x", padx=8, pady=6)
         self._reg(ttk.Button(row, command=self._stage), "stage_launch").pack(side="left")
         self._reg(ttk.Button(row, command=self._flash_stock), "flash_stock").pack(
-            side="left", padx=8)
+            side="left", padx=6)
         self._reg(ttk.Button(row, command=self._restore_cs), "restore_exe").pack(side="left")
-        # the checkbox sits at the right end of the button row; a Checkbutton cannot wrap,
-        # so it carries a short label and the full explanation is its tooltip
-        allow = self._reg(ttk.Checkbutton(row, variable=self.force_var),
-                          "allow_same_version_short")
-        allow.pack(side="right")
-        _Tooltip(allow, lambda: t("allow_same_version"))
+
+        # 3 output and build (path on the first row, buttons on the second)
+        lf = self._reg(ttk.LabelFrame(left), "sec_output")
+        lf.pack(side="bottom", fill="x", pady=6)
+        row = ttk.Frame(lf)
+        row.pack(fill="x", padx=8, pady=(6, 0))
+        ttk.Entry(row, textvariable=self.out_var).pack(side="left", fill="x", expand=True)
+        self._reg(ttk.Button(row, command=self._browse_out), "save_as").pack(
+            side="left", padx=(6, 0))
+        row = ttk.Frame(lf)
+        row.pack(fill="x", padx=8, pady=6)
+        self.build_btn = self._reg(ttk.Button(row, command=self._build), "build")
+        self.build_btn.pack(side="left")
+        self._reg(ttk.Button(row, command=self._verify), "verify").pack(side="left", padx=6)
+        self.why = ttk.Label(row, foreground="#777")
+        self.why.pack(side="left", padx=4)
+
+        # 2 patches (takes what is left), with "Simple | Detailed" on the title line
+        wrap = ttk.Frame(left)
+        wrap.pack(side="top", fill="both", expand=True)
+        lf = self._reg(ttk.LabelFrame(wrap), "sec_patches")
+        lf.pack(fill="both", expand=True)
+        self.field = PatchField(lf, detail_parent=desc, on_change=self._on_selection,
+                                view=self.view)
+        self.field.pack(fill="both", expand=True)
+        self.viewbar = tk.Frame(wrap)   # same look as the language links
+        self.viewbar.place(relx=1.0, x=-14, y=-3, anchor="ne")
 
         # log: a header line (hint and Clear), then the coloured text
-        lf = self._reg(ttk.LabelFrame(root), "sec_log")
-        lf.pack(fill="both", expand=True, pady=4)
-        head = ttk.Frame(lf)
+        head = ttk.Frame(logf)
         head.pack(fill="x", padx=8, pady=(4, 0))
         self._reg(ttk.Label(head, foreground="#666", font=("Segoe UI", 8)), "log_hint").pack(
             side="left")
         self._reg(ttk.Button(head, command=self._clear_log, width=8), "log_clear").pack(
             side="right")
-        body = ttk.Frame(lf)
+        body = ttk.Frame(logf)
         body.pack(fill="both", expand=True)
-        self.log = tk.Text(body, height=8, wrap="word", state="disabled",
+        self.log = tk.Text(body, height=4, width=30, wrap="word", state="disabled",
                            font=("Consolas", 9), bg="#fbfbf8", relief="solid", borderwidth=1)
         for tag, opts in LOG_TAGS.items():
             self.log.tag_configure(tag, **opts)
@@ -249,8 +280,23 @@ class App(tk.Tk):
         self.log.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=(4, 8))
         sb.pack(side="right", fill="y", padx=(0, 8), pady=(4, 8))
 
-        ttk.Label(self, textvariable=self.status, anchor="w",
-                  relief="sunken").pack(fill="x", side="bottom")
+    def _fit_allow(self):
+        """Long checkbox text when it fits the row, the short line when it does not."""
+        full = t("allow_same_version")
+        need = tkfont.nametofont("TkDefaultFont").measure(full) + 36   # box and padding
+        self.allow.configure(text=full if self.allow_row.winfo_width() >= need
+                             else t("allow_same_version_short"))
+
+    def _set_sashes(self, tries=20):
+        """Put the sashes at the default split once the window has its real size (the
+        position cannot be set before the panes are mapped)."""
+        self.update_idletasks()
+        w, h = self.cols.winfo_width(), self.rows.winfo_height()
+        if (w < 200 or h < 200) and tries:
+            self.after(50, lambda: self._set_sashes(tries - 1))
+            return
+        self.cols.sashpos(0, int(w * COL_LEFT / 100))
+        self.rows.sashpos(0, int(h * ROW_DESC / 100))
 
     # ------------------------------------------------------------ language
     def set_lang(self, code):
@@ -291,6 +337,7 @@ class App(tk.Tk):
             widget.configure(**{option: t(key)})
         self._draw_links(self.langbar, gui_text.LANG_NAMES, gui_text.LANG, self.set_lang)
         self._draw_links(self.viewbar, gui_text.VIEW_NAMES, self.view, self.set_view)
+        self._fit_allow()
 
     def _on_selection(self, ev):
         self.build_btn.configure(state="normal" if ev.can_build else "disabled")

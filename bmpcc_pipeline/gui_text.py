@@ -109,7 +109,9 @@ TEXT = {
         "zh": "4. 用官方更新程式刷入"},
     "camsetup_label": {"en": "CameraSetup.exe:", "zh": "CameraSetup.exe："},
     "detect": {"en": "Detect", "zh": "自動偵測"},
-    # one short line beside the buttons (ttk.Checkbutton cannot wrap); the long text is its tooltip
+    # the checkbox has its own row and shows the long text; ttk.Checkbutton cannot wrap, so
+    # when the column is too narrow for it the GUI falls back to this short line (the long
+    # text stays as the tooltip)
     "allow_same_version_short": {"en": "Allow re-flashing the same version",
                                  "zh": "允許重刷相同版本"},
     "allow_same_version": {
@@ -121,6 +123,10 @@ TEXT = {
     "sec_log": {"en": "Log", "zh": "記錄"},
     "log_hint": {"en": "Newest line at the bottom", "zh": "最新的一行在最下面"},
     "log_clear": {"en": "Clear", "zh": "清除"},
+    # right column, above the log (two-column layout)
+    "desc_title": {"en": "Patch details", "zh": "Patch 說明"},
+    "cli_copy": {"en": "Copy", "zh": "複製"},
+    "cli_copied": {"en": "Copied", "zh": "已複製"},
 
     # --- dialogs ------------------------------------------------------------------------
     # shown when an experimental patch is ticked; {names} is a comma-separated list

@@ -46,6 +46,11 @@ class SectionNumberingTests(unittest.TestCase):
                 s = text[key][lang]
                 self.assertNotIn("5", s.replace("{path}", ""), (key, lang))
 
+    def test_two_column_texts_exist_in_both_languages(self):
+        for key in ("desc_title", "cli_copy", "cli_copied"):
+            entry = gui_text.TEXT[key]
+            self.assertTrue(entry["en"] and entry["zh"], key)
+
     def test_short_checkbox_label_exists_in_both_languages(self):
         entry = gui_text.TEXT["allow_same_version_short"]
         self.assertTrue(entry["en"] and entry["zh"])

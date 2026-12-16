@@ -1,7 +1,8 @@
-"""The "Patches" block of the GUI: a tick list on the left, a description on the
-right, then the messages and the equivalent command line.
+"""The "Patches" block of the GUI: the tick list, then the messages and the equivalent
+command line.  The description of the focused patch is drawn into ``detail_parent``,
+which the window puts in its right column.
 
-Layout follows ``task_gui-html-mock/mock-v3``.  All state lives in a
+Layout follows ``task_gui-html-mock/mock-v6``.  All state lives in a
 :class:`gui_model.PatchSelection`; this module only draws it and forwards clicks.
 """
 
@@ -38,9 +39,10 @@ def ask_experimental(names):
 
 
 class PatchField(ttk.Frame):
-    def __init__(self, master, selection=None, on_change=None, confirm_experimental=None,
-                 today=None, view="detailed"):
+    def __init__(self, master, detail_parent, selection=None, on_change=None,
+                 confirm_experimental=None, today=None, view="detailed"):
         super().__init__(master)
+        self.detail_parent = detail_parent   # the description pane lives in the other column
         self.view = view       # "simple" | "detailed": only changes what is drawn
         self.sel = selection or PatchSelection()
         self.on_change = on_change
@@ -56,13 +58,9 @@ class PatchField(ttk.Frame):
 
     # -- construction ----------------------------------------------------
     def _build(self):
-        split = ttk.Frame(self)
-        split.pack(fill="both", expand=True, padx=8, pady=8)
-
-        left = ttk.Frame(split, width=350)
-        left.pack(side="left", fill="y")
-        left.pack_propagate(False)
-        self.canvas = tk.Canvas(left, bg="white", height=230, highlightthickness=1,
+        # the list takes whatever height the window leaves (the tail below keeps its size)
+        self._split = left = ttk.Frame(self)
+        self.canvas = tk.Canvas(left, bg="white", height=90, highlightthickness=1,
                                 highlightbackground="#a0a0a0")
         sb = ttk.Scrollbar(left, orient="vertical", command=self.canvas.yview)
         self.canvas.configure(yscrollcommand=sb.set)
@@ -78,9 +76,9 @@ class PatchField(ttk.Frame):
         # the canvas, so bind it app-wide and decide here whether the pointer is over the list.
         self.bind_all("<MouseWheel>", self._wheel, add="+")
 
-        right = ttk.Frame(split)
-        right.pack(side="left", fill="both", expand=True, padx=(8, 0))
-        self.detail = tk.Text(right, wrap="word", height=12, width=50, relief="solid",
+        right = ttk.Frame(self.detail_parent)
+        right.pack(fill="both", expand=True, padx=8, pady=(4, 8))
+        self.detail = tk.Text(right, wrap="word", height=4, width=30, relief="solid",
                               borderwidth=1, font=FONT, padx=10, pady=6, cursor="arrow")
         dsb = ttk.Scrollbar(right, orient="vertical", command=self.detail.yview)
         self.detail.configure(yscrollcommand=dsb.set)
@@ -109,24 +107,46 @@ class PatchField(ttk.Frame):
                                       foreground=fg)
 
         self.summary = ttk.Label(self, foreground="#333333")
-        self.summary.pack(anchor="w", padx=10, pady=(0, 2))
         self.msgs = tk.Frame(self)
-        self.msgs.pack(fill="x", padx=10)
+        self.msgs.bind("<Configure>", self._wrap_msgs)
         self.foot = ttk.Label(self, foreground="#555555")
-        self.cli_label = ttk.Label(self, foreground="#555555")
-        self.cli_text = tk.Text(self, height=2, wrap="char", font=MONO, relief="solid",
-                                borderwidth=1, bg="#f4f4f2")
+        # Detailed only: "Equivalent CLI:", the command on one line (read-only), a Copy button
+        self.cli_var = tk.StringVar()
+        self.cli_row = ttk.Frame(self)
+        self.cli_label = ttk.Label(self.cli_row, foreground="#555555")
+        self.cli_label.pack(side="left")
+        self.cli_copy = ttk.Button(self.cli_row, command=self._copy_cli, width=8)
+        self.cli_copy.pack(side="right")
+        self.cli_entry = ttk.Entry(self.cli_row, textvariable=self.cli_var, font=MONO,
+                                   state="readonly")
+        self.cli_entry.pack(side="left", fill="x", expand=True, padx=6)
         self._layout_tail()
 
     def _layout_tail(self):
-        """Below the messages: one hint line in Simple, the CLI line in Detailed."""
-        for w in (self.foot, self.cli_label, self.cli_text):
+        """Below the list, packed from the bottom up so a short window squeezes the list
+        and never these: Simple shows only the warnings and one hint line; Detailed
+        shows the apply order, all messages and the CLI line."""
+        for w in (self._split, self.summary, self.msgs, self.foot, self.cli_row):
             w.pack_forget()
         if self.view == "simple":
-            self.foot.pack(anchor="w", padx=10, pady=(4, 8))
+            self.foot.pack(side="bottom", anchor="w", padx=10, pady=(4, 8))
+            self.msgs.pack(side="bottom", fill="x", padx=10)
         else:
-            self.cli_label.pack(anchor="w", padx=10, pady=(4, 0))
-            self.cli_text.pack(fill="x", padx=10, pady=(0, 8))
+            self.cli_row.pack(side="bottom", fill="x", padx=10, pady=(4, 8))
+            self.msgs.pack(side="bottom", fill="x", padx=10)
+            self.summary.pack(side="bottom", anchor="w", padx=10, pady=(0, 2))
+        self._split.pack(side="top", fill="both", expand=True, padx=8, pady=(8, 4))
+
+    def _wrap_msgs(self, e):
+        """Message labels wrap at the width of the column (it is draggable now)."""
+        for w in self.msgs.winfo_children():
+            w.configure(wraplength=max(e.width - 4, 100))
+
+    def _copy_cli(self):
+        self.clipboard_clear()
+        self.clipboard_append(self.cli_var.get())
+        self.cli_copy.configure(text=t("cli_copied"))
+        self.after(1200, lambda: self.cli_copy.configure(text=t("cli_copy")))
 
     def set_view(self, view):
         """Switch between the Simple and Detailed drawing; selection and focus stay."""
@@ -165,14 +185,22 @@ class PatchField(ttk.Frame):
     def _draw_groups(self):
 
         def group(title_key, key_filter):
+            rows = [p for p in patches.PATCHES.values() if key_filter(p)]
+            if not rows:
+                return
             tk.Label(self.inner, text=t(title_key), bg="#efeeea", fg="#555555",
                      font=FONT_B, anchor="w", padx=8, pady=3).pack(fill="x")
-            for p in patches.PATCHES.values():
-                if key_filter(p):
-                    self._row(p)
+            for p in rows:
+                self._row(p)
 
-        group("group_common", lambda p: p.category not in ("test", "experimental"))
-        group("group_test", lambda p: p.category in ("test", "experimental"))
+        def is_test(p):
+            return p.category in ("test", "experimental")
+
+        group("group_common", lambda p: not is_test(p))
+        # Simple is for the daily patches: the test group appears only while one of its
+        # patches is still ticked (so it can be unticked and is never hidden while active)
+        group("group_test", (lambda p: is_test(p) and p.key in self.sel.selected)
+              if self.view == "simple" else is_test)
 
     def _row(self, p):
         focus = p.key == self.focus_key
@@ -267,18 +295,23 @@ class PatchField(ttk.Frame):
                   else t("none_selected")))
         for w in self.msgs.winfo_children():
             w.destroy()
+        # Simple shows only what needs attention (warnings, errors); the notices repeat what
+        # the description pane and the Stage dialog already say
+        shown = ("error", "warn") if self.view == "simple" else ("error", "warn", "notice")
+        wrap = max(self.msgs.winfo_width() - 4, 100)
         for i in ev.issues:
-            if i.level == "info":
+            if i.level not in shown:
                 continue
             tk.Label(self.msgs, text="• " + i.text(gui_text.LANG), fg=LEVEL_FG[i.level],
-                     font=FONT, wraplength=760, justify="left", anchor="w"
+                     font=FONT, wraplength=wrap, justify="left", anchor="w"
                      ).pack(fill="x", anchor="w")
+        if not self.msgs.winfo_children():
+            # a Tk frame that lost all its children keeps its last height: pin it flat
+            self.msgs.configure(height=1)
         self.foot.configure(text=t("simple_footer"))
         self.cli_label.configure(text=t("cli_label"))
-        self.cli_text.configure(state="normal")
-        self.cli_text.delete("1.0", "end")
-        self.cli_text.insert("1.0", ev.cli)
-        self.cli_text.configure(state="disabled")
+        self.cli_copy.configure(text=t("cli_copy"))
+        self.cli_var.set(ev.cli)
         self.last = ev
         if self.on_change:
             self.on_change(ev)
